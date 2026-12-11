@@ -1,0 +1,66 @@
+# ==============================================================================
+# Konfigurasi Simulasi Dropping Paket KRTI LELA - ArduPlane 4.7.x SITL
+# Catatan: Ini khusus simulasi SITL. Jangan langsung pakai untuk terbang nyata
+# tanpa validasi lapangan dan kalibrasi ulang servo/aerodinamika.
+# ==============================================================================
+
+# --- EKF3 & Pre-Arm / Takeoff SITL ---
+EK2_ENABLE      0
+EK3_ENABLE      1
+AHRS_EKF_TYPE   3
+ARMING_CHECK    1
+# Izinkan AUTO takeoff di SITL tanpa menunggu hentakan lempar tangan (hand-launch)
+TKOFF_THR_MINACC 0
+TKOFF_THR_DELAY  0
+
+# --- Lua Scripting (AP_Scripting) ---
+SCR_ENABLE      1
+SCR_HEAP_SIZE   131072
+SCR_VM_I_COUNT  250000
+
+# --- Servo Pelepasan Paket (PWM8 / Pixhawk 6C Mini) ---
+# 94 = k_scripting1 (dikendalikan penuh oleh skrip Lua drop_calc.lua)
+SERVO8_FUNCTION 94
+SERVO8_MIN      1000
+SERVO8_MAX      2000
+SERVO8_TRIM     1100
+
+# --- Tuning Navigasi Approach Lurus untuk Drop Pass ---
+AIRSPEED_CRUISE 20.0
+TRIM_THROTTLE   50
+WP_RADIUS       20
+WP_LOITER_RAD   80
+NAVL1_PERIOD    14
+
+# --- Simulasi Angin SITL (Default: 4 m/s dari Barat / 270 deg) ---
+# SIM_WIND_DIR = arah ASAL angin (true deg, 0=Utara, 90=Timur, 180=Selatan, 270=Barat)
+SIM_WIND_SPD    4.0
+SIM_WIND_DIR    270
+SIM_WIND_TURB   0.0
+
+# --- Port Telemetri MAVLink2 & Stream Rate ---
+# SERIAL0 -> Mission Planner (UDP 14550)
+# SERIAL1 -> Web Viewer Bridge (UDP 14551)
+# SERIAL2 -> Skrip Upload / Verifikasi (TCP 5762)
+# PENTING: SERIAL3 dicadangkan SITL untuk GPS1, jangan ubah SERIAL3.
+SERIAL0_PROTOCOL 2
+SERIAL1_PROTOCOL 2
+SERIAL2_PROTOCOL 2
+
+SR0_EXTRA1      10
+SR0_EXTRA2      10
+SR0_EXTRA3      5
+SR0_POSITION    10
+SR0_RAW_CTRL    10
+SR0_EXT_STAT    5
+
+SR1_EXTRA1      20
+SR1_EXTRA2      10
+SR1_EXTRA3      5
+SR1_POSITION    20
+SR1_RAW_CTRL    20
+SR1_EXT_STAT    5
+
+SR2_EXTRA1      5
+SR2_POSITION    5
+SR2_EXT_STAT    5

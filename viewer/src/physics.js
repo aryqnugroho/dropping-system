@@ -1,0 +1,158 @@
+/**
+ * Port identik model referensi fisika 3-DOF RK4 (model/ref_model.py & lua/drop_calc.lua)
+ * untuk menghitung lintasan jatuh paket dan prediksi titik jatuh di browser Three.js.
+ */
+
+export const G_ACCEL = 9.80665;
+
+export function computeCdArea(payloadCfg) {
+  if (payloadCfg.cd_area_override_m2 != null) {
+    return Number(payloadCfg.cd_area_override_m2);
+  }
+  const L = payloadCfg.length_m;
+  const W = payloadCfg.width_m;
+  const H = payloadCfg.height_m;
+  if (payloadCfg.shape === "sphere") {
+    const r = 0.5 * W;
+    return payloadCfg.cd * Math.PI * r * r;
+  }
+  const aMean = 0.5 * (L * W + L * H + W * H);
+  return payloadCfg.cd * aMean;
+}
+
+function accelNed(vn, ve, vd, wn, we, wd, kDrag) {
+  const rn = vn - wn;
+  const re = ve - we;
+  const rd = vd - wd;
+  const rmag = Math.hypot(rn, re, rd);
+  return [
+    -kDrag * rmag * rn,
+    -kDrag * rmag * re,
+    G_ACCEL - kDrag * rmag * rd
+  ];
+}
+
+/**
+ * Simulasi RK4 mulai dari posisi rilis absolut (n0, e0, hAgl0) dan kecepatan awal (vn0, ve0, vd0).
+ * Mengembalikan { tFall, impactN, impactE, trajectory: [{t, n, e, d}, ...] }.
+ */
+export function simulateDropTrajectory({
+  n0,
+  e0,
+  hAgl0,
+  vn0,
+  ve0,
+  vd0,
+  wn = 0,
+  we = 0,
+  wd = 0,
+  payloadCfg,
+  rho = 1.225,
+  dt = 0.02,
+  maxFallS = 25.0
+}) {
+  if (hAgl0 <= 0.05) {
+    return {
+      tFall: 0,
+      impactN: n0,
+      impactE: e0,
+      trajectory: [{ t: 0, n: n0, e: e0, d: 0 }]
+    };
+  }
+
+  const cdA = computeCdArea(payloadCfg);
+  const kDrag = (0.5 * rho * cdA) / payloadCfg.mass_kg;
+
+  let pn = 0;
+  let pe = 0;
+  let pd = 0;
+  let vn = vn0;
+  let ve = ve0;
+  let vd = vd0;
+  let t = 0;
+
+  const trajectory = [{ t: 0, n: n0, e: e0, d: -hAgl0 }];
+  const maxSteps = Math.ceil(maxFallS / dt);
+
+  for (let i = 0; i < maxSteps; i++) {
+    const pnPrev = pn;
+    const pePrev = pe;
+    const pdPrev = pd;
+    const tPrev = t;
+
+    const [an1, ae1, ad1] = accelNed(vn, ve, vd, wn, we, wd, kDrag);
+
+    const vn2 = vn + 0.5 * dt * an1;
+    const ve2 = ve + 0.5 * dt * ae1;
+    const vd2 = vd + 0.5 * dt * ad1;
+    const [an2, ae2, ad2] = accelNed(vn2, ve2, vd2, wn, we, wd, kDrag);
+
+    const vn3 = vn + 0.5 * dt * an2;
+    const ve3 = ve + 0.5 * dt * ae2;
+    const vd3 = vd + 0.5 * dt * ad2;
+    const [an3, ae3, ad3] = accelNed(vn3, ve3, vd3, wn, we, wd, kDrag);
+
+    const vn4 = vn + dt * an3;
+    const ve4 = ve + dt * ae3;
+    const vd4 = vd + dt * ad3;
+    const [an4, ae4, ad4] = accelNed(vn4, ve4, vd4, wn, we, wd, kDrag);
+
+    pn += (dt / 6) * (vn + 2 * vn2 + 2 * vn3 + vn4);
+    pe += (dt / 6) * (ve + 2 * ve2 + 2 * ve3 + ve4);
+    pd += (dt / 6) * (vd + 2 * vd2 + 2 * vd3 + vd4);
+    vn += (dt / 6) * (an1 + 2 * an2 + 2 * an3 + an4);
+    ve += (dt / 6) * (ae1 + 2 * ae2 + 2 * ae3 + ae4);
+    vd += (dt / 6) * (ad1 + 2 * ad2 + 2 * ad3 + ad4);
+    t += dt;
+
+    if (pd >= hAgl0) {
+      const dpd = pd - pdPrev;
+      const frac = dpd > 1e-9 ? Math.max(0, Math.min(1, (hAgl0 - pdPrev) / dpd)) : 1;
+      const tHit = tPrev + frac * dt;
+      const nHit = n0 + pnPrev + frac * (pn - pnPrev);
+      const eHit = e0 + pePrev + frac * (pe - pePrev);
+      trajectory.push({ t: tHit, n: nHit, e: eHit, d: 0 });
+      return {
+        tFall: tHit,
+        impactN: nHit,
+        impactE: eHit,
+        trajectory
+      };
+    }
+    trajectory.push({ t, n: n0 + pn, e: e0 + pe, d: pd - hAgl0 });
+  }
+
+  return {
+    tFall: t,
+    impactN: n0 + pn,
+    impactE: e0 + pe,
+    trajectory
+  };
+}
+
+/**
+ * Interpolasi posisi NED paket pada waktu `elapsedS` sejak momen pelepasan.
+ */
+export function sampleDropTrajectory(simResult, elapsedS) {
+  const traj = simResult.trajectory;
+  if (!traj || traj.length === 0) return null;
+  if (elapsedS <= 0) return traj[0];
+  const last = traj[traj.length - 1];
+  if (elapsedS >= last.t) return last;
+
+  for (let i = 1; i < traj.length; i++) {
+    if (traj[i].t >= elapsedS) {
+      const a = traj[i - 1];
+      const b = traj[i];
+      const span = b.t - a.t;
+      const alpha = span > 1e-9 ? (elapsedS - a.t) / span : 1;
+      return {
+        t: elapsedS,
+        n: a.n + alpha * (b.n - a.n),
+        e: a.e + alpha * (b.e - a.e),
+        d: a.d + alpha * (b.d - a.d)
+      };
+    }
+  }
+  return last;
+}

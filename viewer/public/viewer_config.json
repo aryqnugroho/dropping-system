@@ -1,0 +1,27 @@
+{
+  "aircraft": {
+    "name": "KRTI LELA Fixed-Wing",
+    "modelUrl": "/assets/LELA.stl",
+    "unitScale": 0.001,
+    "visualScale": 6.0,
+    "cgOffsetMm": [310, 20, 0],
+    "rotationOffsetDeg": [0, -90, 0],
+    "color": "#e2e8f0"
+  },
+  "payload": {
+    "shape": "box",
+    "mass_kg": 0.500,
+    "length_m": 0.145,
+    "width_m": 0.070,
+    "height_m": 0.065,
+    "cd": 1.05,
+    "servo_delay_s": 0.15,
+    "rho": 1.225,
+    "releasePwmThreshold": 1700,
+    "visualScale": 8.0
+  },
+  "mission": {
+    "targetWpSeq": 5,
+    "targetGroundAltRelHomeM": 0.0
+  }
+}

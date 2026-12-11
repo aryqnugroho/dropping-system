@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KRTI LELA — 3D Payload Drop Simulation Viewer</title>
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <div>
+          <div class="brand-title">KRTI LELA — 3D Drop Viewer</div>
+          <div class="brand-sub" id="payload-spec">0.50 kg | 14.5×7.0×6.5 cm | Cd=1.05</div>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <span id="wp-count-badge" class="badge badge-info">Misi FC: 0 WP</span>
+
+        <label class="ctrl">
+          <span>Mode</span>
+          <select id="mode-select">
+            <option value="live">LIVE (SITL)</option>
+            <option value="replay">REPLAY (.tlog)</option>
+          </select>
+        </label>
+
+        <label class="ctrl">
+          <span>Log</span>
+          <select id="tlog-select"></select>
+        </label>
+
+        <label class="ctrl">
+          <span>Kamera</span>
+          <select id="cam-select">
+            <option value="orbit">Orbit Bebas</option>
+            <option value="chase">Chase UAV</option>
+            <option value="target">Zona Target</option>
+            <option value="top">Top-Down</option>
+          </select>
+        </label>
+
+        <label class="ctrl chk">
+          <input type="checkbox" id="true-scale-toggle" />
+          <span>Skala 1:1</span>
+        </label>
+
+        <span id="conn-badge" class="badge badge-warn">CONNECTING...</span>
+      </div>
+    </header>
+
+    <main class="stage">
+      <div id="viewport"></div>
+
+      <aside class="hud-left card">
+        <div class="card-title">Telemetri & Status Drop</div>
+        <div class="hud-grid">
+          <div class="kv"><span>Mode</span><strong id="hud-mode" class="val">--</strong></div>
+          <div class="kv"><span>Arming</span><strong id="hud-armed" class="val">--</strong></div>
+          <div class="kv"><span>Airspeed</span><strong id="hud-ias" class="val">--</strong></div>
+          <div class="kv"><span>Groundspeed</span><strong id="hud-gs" class="val">--</strong></div>
+          <div class="kv"><span>Alt AGL</span><strong id="hud-alt" class="val">--</strong></div>
+          <div class="kv"><span>Heading</span><strong id="hud-hdg" class="val">--</strong></div>
+          <div class="kv wide"><span>Attitude</span><strong id="hud-att" class="val">--</strong></div>
+          <div class="kv wide"><span>Angin (Dari)</span><strong id="hud-wind" class="val">--</strong></div>
+          <div class="kv"><span>Waypoint</span><strong id="hud-wp" class="val">--</strong></div>
+          <div class="kv"><span>Servo 8</span><strong id="hud-servo" class="val">--</strong></div>
+        </div>
+
+        <div class="divider"></div>
+        <div class="drop-status-row">
+          <span>Status Drop</span>
+          <span id="hud-drop-stat" class="badge badge-muted">STANDBY</span>
+        </div>
+
+        <div class="hud-grid">
+          <div class="kv"><span>Jarak Rilis</span><strong id="hud-dist-rel" class="val">--</strong></div>
+          <div class="kv"><span>Time-to-Go</span><strong id="hud-tgo" class="val">--</strong></div>
+          <div class="kv"><span>Cross-Track</span><strong id="hud-xtk" class="val">--</strong></div>
+          <div class="kv"><span>Prediksi Miss</span><strong id="hud-pred-miss" class="val">--</strong></div>
+          <div class="kv wide"><span>Sim Impact Miss</span><strong id="hud-sim-miss" class="val val-accent">--</strong></div>
+        </div>
+
+        <div class="legend">
+          <span><i class="dot" style="background:#06b6d4"></i>Titik Lepas</span>
+          <span><i class="dot" style="background:#f59e0b"></i>Prediksi Jatuh</span>
+          <span><i class="dot" style="background:#ec4899"></i>Sim Impact</span>
+        </div>
+      </aside>
+
+      <div class="right-column">
+        <aside class="card target-card">
+          <div class="card-title">Target Drop (Lat / Lon)</div>
+          <form id="target-form" class="target-form">
+            <div class="form-row">
+              <label>
+                <span>Latitude (deg)</span>
+                <input id="tgt-lat" type="text" value="-7.9770000" required />
+              </label>
+              <label>
+                <span>Longitude (deg)</span>
+                <input id="tgt-lon" type="text" value="110.5685000" required />
+              </label>
+            </div>
+            <div class="form-row">
+              <label>
+                <span>Elevasi Tanah Rel. Home (m)</span>
+                <input id="tgt-alt" type="number" step="0.1" value="0.0" />
+              </label>
+            </div>
+            <div class="btn-row">
+              <button type="submit" id="btn-set-target" class="btn btn-primary">Set Target Drop</button>
+              <button type="button" id="btn-sync-wp" class="btn">Sync Misi</button>
+              <button type="button" id="btn-reset-drop" class="btn">Reset Servo</button>
+            </div>
+            <div id="target-feedback" class="target-feedback">Target independen dari waypoint MP.</div>
+          </form>
+        </aside>
+
+        <aside class="card log-card">
+          <div class="card-title">Pesan GCS (STATUSTEXT)</div>
+          <div id="status-log" class="log-list"></div>
+        </aside>
+      </div>
+    </main>
+
+    <footer id="replay-bar" class="replay-bar hidden">
+      <button id="btn-play" class="btn">Pause</button>
+      <input id="timeline-slider" type="range" min="0" max="100" step="0.05" value="0" />
+      <span id="time-label" class="time-label">00:00.0 / 00:00.0</span>
+      <div class="speed-group">
+        <button class="speed-btn" data-speed="0.25">0.25x</button>
+        <button class="speed-btn" data-speed="0.5">0.5x</button>
+        <button class="speed-btn active" data-speed="1">1x</button>
+        <button class="speed-btn" data-speed="2">2x</button>
+        <button class="speed-btn" data-speed="4">4x</button>
+      </div>
+    </footer>
+  </div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,251 @@
+"""Pembaca dan penulis file MAVLink telemetry log (.tlog) kompatibel Mission Planner."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import math
+from pathlib import Path
+import struct
+from typing import Any, Dict, List, Optional
+
+from pymavlink import mavutil
+
+
+PLANE_MODE_NAMES = {
+    0: "MANUAL",
+    1: "CIRCLE",
+    2: "STABILIZE",
+    3: "TRAINING",
+    4: "ACRO",
+    5: "FBWA",
+    6: "FBWB",
+    7: "CRUISE",
+    8: "AUTOTUNE",
+    10: "AUTO",
+    11: "RTL",
+    12: "LOITER",
+    15: "GUIDED",
+    17: "QSTABILIZE",
+    18: "QHOVER",
+    19: "QLOITER",
+    20: "QLAND",
+    21: "QRTL",
+}
+
+
+def make_empty_state() -> Dict[str, Any]:
+    """Membuat dictionary state telemetri terpadu untuk WebSocket viewer."""
+    return {
+        "t_rel_s": 0.0,
+        "lat_e7": 0,
+        "lon_e7": 0,
+        "alt_msl_m": 0.0,
+        "alt_agl_m": 0.0,
+        "vn": 0.0,
+        "ve": 0.0,
+        "vd": 0.0,
+        "roll": 0.0,
+        "pitch": 0.0,
+        "yaw": 0.0,
+        "airspeed": 0.0,
+        "groundspeed": 0.0,
+        "heading_deg": 0.0,
+        "wind_n": 0.0,
+        "wind_e": 0.0,
+        "wind_from_deg": 0.0,
+        "wind_speed": 0.0,
+        "servo8_pwm": 1100,
+        "mode_id": -1,
+        "mode": "UNKNOWN",
+        "armed": False,
+        "wp_seq": 0,
+        "drop": {},
+        "status_texts": [],
+    }
+
+
+class StatusTextAssembler:
+    """Menggabungkan potongan MAVLink2 STATUSTEXT (id > 0) menjadi satu baris utuh."""
+
+    def __init__(self) -> None:
+        self._buf: Dict[int, List[str]] = {}
+
+    def feed(self, msg: Any) -> Optional[str]:
+        raw_txt = msg.text.rstrip("\x00")
+        msg_id = int(getattr(msg, "id", 0) or 0)
+        if msg_id == 0:
+            return raw_txt
+        chunks = self._buf.setdefault(msg_id, [])
+        chunks.append(raw_txt)
+        # Chunk < 50 byte (atau mengandung \x00 di text asli) menandakan chunk terakhir
+        if len(msg.text.encode("utf-8", errors="ignore")) < 50 or "\x00" in msg.text:
+            full = "".join(chunks)
+            del self._buf[msg_id]
+            return full
+        return None
+
+
+def apply_mavlink_message(
+    state: Dict[str, Any],
+    msg: Any,
+    text_assembler: Optional[StatusTextAssembler] = None,
+) -> Optional[str]:
+    """Terapkan satu pesan pymavlink ke state; kembalikan teks STATUSTEXT jika ada."""
+    mtype = msg.get_type()
+    if mtype == "HEARTBEAT":
+        # Abaikan heartbeat dari GCS lain
+        if int(msg.type) == mavutil.mavlink.MAV_TYPE_GCS:
+            return None
+        mode_id = int(msg.custom_mode)
+        state["mode_id"] = mode_id
+        state["mode"] = PLANE_MODE_NAMES.get(mode_id, f"MODE_{mode_id}")
+        state["armed"] = bool(
+            int(msg.base_mode) & mavutil.mavlink.MAV_MODE_FLAG_SAFETY_ARMED
+        )
+    elif mtype == "GLOBAL_POSITION_INT":
+        state["lat_e7"] = int(msg.lat)
+        state["lon_e7"] = int(msg.lon)
+        state["alt_msl_m"] = float(msg.alt) / 1000.0
+        state["alt_agl_m"] = float(msg.relative_alt) / 1000.0
+        state["vn"] = float(msg.vx) / 100.0
+        state["ve"] = float(msg.vy) / 100.0
+        state["vd"] = float(msg.vz) / 100.0
+        state["groundspeed"] = math.hypot(state["vn"], state["ve"])
+    elif mtype == "ATTITUDE":
+        state["roll"] = float(msg.roll)
+        state["pitch"] = float(msg.pitch)
+        state["yaw"] = float(msg.yaw)
+    elif mtype == "VFR_HUD":
+        state["airspeed"] = float(msg.airspeed)
+        state["groundspeed"] = float(msg.groundspeed)
+        state["heading_deg"] = float(msg.heading)
+    elif mtype == "WIND":
+        # WIND.direction adalah arah ASAL angin (true deg)
+        wdir = float(msg.direction)
+        wspd = float(msg.speed)
+        rad = math.radians(wdir)
+        state["wind_from_deg"] = wdir
+        state["wind_speed"] = wspd
+        state["wind_n"] = -wspd * math.cos(rad)
+        state["wind_e"] = -wspd * math.sin(rad)
+    elif mtype == "SERVO_OUTPUT_RAW":
+        state["servo8_pwm"] = int(msg.servo8_raw)
+    elif mtype == "MISSION_CURRENT":
+        state["wp_seq"] = int(msg.seq)
+    elif mtype == "NAMED_VALUE_FLOAT":
+        name = msg.name.rstrip("\x00")
+        state["drop"][name] = float(msg.value)
+    elif mtype == "STATUSTEXT":
+        if text_assembler is not None:
+            return text_assembler.feed(msg)
+        return msg.text.rstrip("\x00")
+    return None
+
+
+class TlogWriter:
+    """Penulis streaming paket MAVLink mentah ke format .tlog (8-byte big-endian usec + frame)."""
+
+    def __init__(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.path = path
+        self._fp = open(path, "wb")
+
+    def write(self, raw_bytes: bytes, timestamp_s: float) -> None:
+        if raw_bytes and not self._fp.closed:
+            usec = int(timestamp_s * 1_000_000)
+            self._fp.write(struct.pack(">Q", usec) + raw_bytes)
+
+    def flush(self) -> None:
+        if not self._fp.closed:
+            self._fp.flush()
+
+    def close(self) -> None:
+        if not self._fp.closed:
+            self._fp.close()
+
+
+@dataclass
+class TlogTimeline:
+    path: Path
+    duration_s: float
+    frames: List[Dict[str, Any]]
+    release_times_s: List[float] = field(default_factory=list)
+    release_events: List[Dict[str, Any]] = field(default_factory=list)
+
+
+def _snapshot(state: Dict[str, Any], t_rel_s: float, texts: List[str]) -> Dict[str, Any]:
+    snap = dict(state)
+    snap["t_rel_s"] = round(t_rel_s, 3)
+    snap["drop"] = dict(state["drop"])
+    snap["status_texts"] = list(texts)
+    return snap
+
+
+def load_tlog_timeline(path: Path, sample_hz: float = 20.0) -> TlogTimeline:
+    """Parse file .tlog menjadi deretan frame state tersortir untuk REPLAY timeline."""
+    if not path.exists():
+        raise FileNotFoundError(f"File .tlog tidak ditemukan: {path}")
+
+    conn = mavutil.mavlink_connection(str(path))
+    state = make_empty_state()
+    text_asm = StatusTextAssembler()
+    frames: List[Dict[str, Any]] = []
+    release_times_s: List[float] = []
+    release_events: List[Dict[str, Any]] = []
+    pending_texts: List[str] = []
+
+    t0: Optional[float] = None
+    last_emit_t: float = -1.0
+    sample_dt = 1.0 / sample_hz
+    prev_servo8 = 1100
+
+    try:
+        while True:
+            msg = conn.recv_match(blocking=False)
+            if msg is None:
+                break
+            mtype = msg.get_type()
+            if mtype == "BAD_DATA":
+                continue
+
+            ts = float(getattr(msg, "_timestamp", 0.0) or 0.0)
+            if t0 is None:
+                t0 = ts
+            t_rel = max(0.0, ts - t0)
+
+            txt = apply_mavlink_message(state, msg, text_asm)
+            if txt is not None:
+                pending_texts.append(txt)
+
+            cur_s8 = int(state["servo8_pwm"])
+            crossed_release = prev_servo8 < 1700 <= cur_s8
+            prev_servo8 = cur_s8
+            if crossed_release:
+                release_times_s.append(round(t_rel, 3))
+
+            if state["lat_e7"] != 0 and (
+                crossed_release
+                or txt is not None
+                or last_emit_t < 0.0
+                or (t_rel - last_emit_t) >= sample_dt
+            ):
+                snap = _snapshot(state, t_rel, pending_texts)
+                frames.append(snap)
+                if crossed_release:
+                    release_events.append(snap)
+                pending_texts.clear()
+                last_emit_t = t_rel
+    finally:
+        conn.close()
+
+    if not frames and state["lat_e7"] != 0:
+        frames.append(_snapshot(state, 0.0, pending_texts))
+
+    duration = frames[-1]["t_rel_s"] if frames else 0.0
+    return TlogTimeline(
+        path=path,
+        duration_s=duration,
+        frames=frames,
+        release_times_s=release_times_s,
+        release_events=release_events,
+    )

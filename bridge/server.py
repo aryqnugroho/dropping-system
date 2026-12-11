@@ -1,0 +1,714 @@
+"""Bridge MAVLink -> WebSocket untuk viewer 3D (mode LIVE SITL + sync misi FC + input target, & REPLAY .tlog)."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+from bisect import bisect_right
+from datetime import datetime
+import json
+from pathlib import Path
+import sys
+import threading
+import time
+from typing import Any, Dict, List, Optional, Set, Tuple
+
+from aiohttp import WSMsgType, web
+from pymavlink import mavutil
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT))
+sys.path.insert(0, str(REPO_ROOT / "sitl"))
+
+from bridge.tlog_io import (  # noqa: E402
+    StatusTextAssembler,
+    TlogTimeline,
+    TlogWriter,
+    apply_mavlink_message,
+    load_tlog_timeline,
+    make_empty_state,
+)
+import upload_mission  # noqa: E402
+
+
+ASSETS_DIR = REPO_ROOT / "assets"
+TLOG_DIR = REPO_ROOT / "logs" / "tlogs"
+DEFAULT_MISSION = REPO_ROOT / "sitl" / "mission_drop.waypoints"
+VIEWER_DIST = REPO_ROOT / "viewer" / "dist"
+
+DEFAULT_HOME: Dict[str, Any] = {
+    "seq": 0,
+    "frame": 0,
+    "command": 16,
+    "lat_e7": -79770000,
+    "lon_e7": 1105640000,
+    "alt_m": 185.0,
+}
+
+DEFAULT_TARGET: Dict[str, Any] = {
+    "lat_e7": -79770000,
+    "lon_e7": 1105685000,
+    "alt_rel_home_m": 0.0,
+    "active": True,
+}
+
+
+def split_e7(val_e7: int) -> Tuple[int, int]:
+    """Pecah int32 degE7 menjadi dua bilangan integer tepat di float32: hi*10000 + lo == val_e7."""
+    sign = -1 if val_e7 < 0 else 1
+    mag = abs(val_e7)
+    return sign * (mag // 10000), sign * (mag % 10000)
+
+
+def load_mission_json(mission_path: Path) -> Dict[str, Any]:
+    """Muat file .waypoints menjadi daftar waypoint JSON untuk mode REPLAY."""
+    if not mission_path.exists():
+        return {"home": dict(DEFAULT_HOME), "waypoints": []}
+    items = upload_mission.parse_qgc_waypoints(mission_path)
+    wps = [
+        {
+            "seq": wp.seq,
+            "frame": wp.frame,
+            "command": wp.command,
+            "lat_e7": wp.x_e7,
+            "lon_e7": wp.y_e7,
+            "alt_m": wp.z_m,
+        }
+        for wp in items
+    ]
+    return {"home": wps[0] if wps else dict(DEFAULT_HOME), "waypoints": wps}
+
+
+def list_tlogs() -> List[Dict[str, Any]]:
+    """Daftar file .tlog yang tersedia di logs/tlogs/ (terbaru di atas)."""
+    TLOG_DIR.mkdir(parents=True, exist_ok=True)
+    files = sorted(
+        TLOG_DIR.glob("*.tlog"),
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )
+    return [
+        {"name": p.name, "size_bytes": p.stat().st_size}
+        for p in files
+        if p.stat().st_size > 0
+    ]
+
+
+class BridgeRuntime:
+    """Mengelola state bersama untuk mode LIVE (UDP MAVLink) dan REPLAY (.tlog)."""
+
+    def __init__(
+        self,
+        mode: str,
+        mavlink_addr: str,
+        tlog_path: Optional[Path],
+        mission_path: Path,
+        record_live: bool = True,
+    ) -> None:
+        self.mode = mode
+        self.mavlink_addr = mavlink_addr
+        self.mission_path = mission_path
+        self.record_live = record_live
+
+        if mode == "live":
+            self.mission_data: Dict[str, Any] = {"home": dict(DEFAULT_HOME), "waypoints": []}
+        else:
+            self.mission_data = load_mission_json(mission_path)
+
+        self.target_data: Dict[str, Any] = dict(DEFAULT_TARGET)
+
+        self.clients: Set[web.WebSocketResponse] = set()
+        self.lock = threading.Lock()
+        self.live_state = make_empty_state()
+        self.live_texts: List[str] = []
+        self.live_t0: Optional[float] = None
+        self.live_packets = 0
+        self.recording_file: Optional[str] = None
+
+        self._metadata_dirty = False
+        self._sync_mission_requested = False
+        self._pending_params: Dict[str, Dict[str, Any]] = {}
+
+        self.timeline: Optional[TlogTimeline] = None
+        self.timeline_times: List[float] = []
+        self.replay_playing = True
+        self.replay_time_s = 0.0
+        self.replay_speed = 1.0
+        self.last_replay_sent_idx = -1
+
+        self._stop_event = threading.Event()
+        self._mav_thread: Optional[threading.Thread] = None
+
+        if self.mode == "replay":
+            self._load_replay(tlog_path)
+        else:
+            self._start_live_reader()
+
+    def _resolve_tlog_path(self, tlog_path: Optional[Path]) -> Optional[Path]:
+        if tlog_path is not None and tlog_path.exists():
+            return tlog_path
+        candidates = list_tlogs()
+        if candidates:
+            return TLOG_DIR / candidates[0]["name"]
+        return None
+
+    def _load_replay(self, tlog_path: Optional[Path]) -> None:
+        resolved = self._resolve_tlog_path(tlog_path)
+        if resolved is None:
+            self.timeline = TlogTimeline(path=TLOG_DIR / "none.tlog", duration_s=0.0, frames=[])
+            self.timeline_times = []
+        else:
+            self.timeline = load_tlog_timeline(resolved)
+            self.timeline_times = [f["t_rel_s"] for f in self.timeline.frames]
+        self.replay_time_s = 0.0
+        self.replay_playing = True
+        self.last_replay_sent_idx = -1
+
+    def _start_live_reader(self) -> None:
+        if self._mav_thread is not None and self._mav_thread.is_alive():
+            return
+        self._stop_event.clear()
+        self._mav_thread = threading.Thread(target=self._mavlink_loop, daemon=True)
+        self._mav_thread.start()
+
+    def _stop_live_reader(self) -> None:
+        self._stop_event.set()
+        if self._mav_thread is not None and self._mav_thread.is_alive():
+            self._mav_thread.join(timeout=1.5)
+        self._mav_thread = None
+
+    def set_target(
+        self, lat: Any, lon: Any, alt_rel_home_m: float = 0.0, active: bool = True
+    ) -> Dict[str, Any]:
+        """Simpan target drop baru (presisi degE7 via Decimal) & kirim parameter DRP_* ke FC."""
+        lat_e7 = upload_mission.deg_str_to_e7(str(lat))
+        lon_e7 = upload_mission.deg_str_to_e7(str(lon))
+        if not (-900_000_000 <= lat_e7 <= 900_000_000):
+            raise ValueError(f"Latitude di luar rentang valid: {lat}")
+        if not (-1_800_000_000 <= lon_e7 <= 1_800_000_000):
+            raise ValueError(f"Longitude di luar rentang valid: {lon}")
+
+        lat_hi, lat_lo = split_e7(lat_e7)
+        lon_hi, lon_lo = split_e7(lon_e7)
+
+        with self.lock:
+            self.target_data = {
+                "lat_e7": lat_e7,
+                "lon_e7": lon_e7,
+                "alt_rel_home_m": float(alt_rel_home_m),
+                "active": bool(active),
+            }
+            for pname, pval in (
+                ("DRP_LAT_HI", float(lat_hi)),
+                ("DRP_LAT_LO", float(lat_lo)),
+                ("DRP_LON_HI", float(lon_hi)),
+                ("DRP_LON_LO", float(lon_lo)),
+                ("DRP_TGT_ALT", float(alt_rel_home_m)),
+                ("DRP_TGT_ACT", 1.0 if active else 0.0),
+            ):
+                self._pending_params[pname] = {
+                    "value": pval,
+                    "attempts": 0,
+                    "last_sent": 0.0,
+                    "fire_once": False,
+                }
+            self._metadata_dirty = True
+            return dict(self.target_data)
+
+    def request_reset_drop(self) -> None:
+        """Kirim perintah reset servo drop (DRP_RESET=1) ke skrip Lua."""
+        with self.lock:
+            self._pending_params["DRP_RESET"] = {
+                "value": 1.0,
+                "attempts": 0,
+                "last_sent": 0.0,
+                "fire_once": True,
+            }
+
+    def request_mission_sync(self) -> None:
+        """Memicu sinkronisasi ulang daftar waypoint langsung dari FC."""
+        with self.lock:
+            self._sync_mission_requested = True
+
+    def consume_metadata_dirty(self) -> bool:
+        with self.lock:
+            dirty = self._metadata_dirty
+            self._metadata_dirty = False
+            return dirty
+
+    def _mavlink_loop(self) -> None:
+        conn = mavutil.mavlink_connection(self.mavlink_addr, source_system=253)
+        text_asm = StatusTextAssembler()
+        writer: Optional[TlogWriter] = None
+        if self.record_live:
+            stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            tlog_out = TLOG_DIR / f"live_{stamp}.tlog"
+            writer = TlogWriter(tlog_out)
+            self.recording_file = tlog_out.name
+
+        veh_sysid = 0
+        veh_compid = 0
+        last_gcs_hb = 0.0
+
+        # State machine sinkronisasi misi FC (non-blocking)
+        sync_state = "idle"
+        sync_last_action = 0.0
+        last_mission_poll = 0.0
+        sync_expected_count = 0
+        sync_items: List[Dict[str, Any]] = []
+        mission_type = mavutil.mavlink.MAV_MISSION_TYPE_MISSION
+
+        try:
+            while not self._stop_event.is_set():
+                msg = conn.recv_match(blocking=True, timeout=0.05)
+                now = time.time()
+
+                # Kirim heartbeat GCS 1 Hz agar FC menganggap channel 14551 aktif (untuk NAMED_VALUE_FLOAT)
+                if veh_sysid and (now - last_gcs_hb) >= 1.0:
+                    conn.mav.heartbeat_send(
+                        mavutil.mavlink.MAV_TYPE_GCS,
+                        mavutil.mavlink.MAV_AUTOPILOT_INVALID,
+                        0,
+                        0,
+                        0,
+                    )
+                    last_gcs_hb = now
+
+                # Proses antrean PARAM_SET (DRP_LAT_HI/LO, DRP_LON_HI/LO, DRP_RESET, dll.)
+                if veh_sysid:
+                    with self.lock:
+                        to_delete = []
+                        for pname, info in self._pending_params.items():
+                            if (now - info["last_sent"]) >= 0.35:
+                                if info["attempts"] >= 8:
+                                    to_delete.append(pname)
+                                    continue
+                                conn.mav.param_set_send(
+                                    veh_sysid,
+                                    veh_compid,
+                                    pname.encode("ascii"),
+                                    float(info["value"]),
+                                    mavutil.mavlink.MAV_PARAM_TYPE_REAL32,
+                                )
+                                info["attempts"] += 1
+                                info["last_sent"] = now
+                                if info["fire_once"] and info["attempts"] >= 2:
+                                    to_delete.append(pname)
+                        for pname in to_delete:
+                            del self._pending_params[pname]
+
+                # Timeout proteksi sync misi
+                if sync_state != "idle" and (now - sync_last_action) > 2.5:
+                    sync_state = "idle"
+
+                # Polling berkala atau permintaan sinkronisasi misi langsung
+                if veh_sysid and sync_state == "idle":
+                    with self.lock:
+                        forced = self._sync_mission_requested
+                        self._sync_mission_requested = False
+                    if forced or (now - last_mission_poll) >= 3.0:
+                        conn.mav.mission_request_list_send(veh_sysid, veh_compid, mission_type)
+                        sync_state = "wait_count"
+                        sync_last_action = now
+                        last_mission_poll = now
+
+                if msg is None:
+                    continue
+                mtype = msg.get_type()
+                if mtype == "BAD_DATA":
+                    continue
+
+                if writer is not None:
+                    raw = msg.get_msgbuf()
+                    if raw:
+                        writer.write(raw, now)
+
+                if mtype == "HEARTBEAT" and int(msg.type) != mavutil.mavlink.MAV_TYPE_GCS:
+                    veh_sysid = int(msg.get_srcSystem())
+                    veh_compid = int(msg.get_srcComponent())
+                elif mtype == "HOME_POSITION":
+                    home_obj = {
+                        "seq": 0,
+                        "frame": 0,
+                        "command": 16,
+                        "lat_e7": int(msg.latitude),
+                        "lon_e7": int(msg.longitude),
+                        "alt_m": float(msg.altitude) / 1000.0,
+                    }
+                    with self.lock:
+                        if self.mission_data.get("home") != home_obj:
+                            self.mission_data["home"] = home_obj
+                            self._metadata_dirty = True
+                elif mtype == "PARAM_VALUE":
+                    pid = msg.param_id.rstrip("\x00")
+                    with self.lock:
+                        info = self._pending_params.get(pid)
+                        if info is not None:
+                            if info["fire_once"] or abs(float(msg.param_value) - info["value"]) < 0.01:
+                                del self._pending_params[pid]
+                elif mtype == "MISSION_COUNT" and sync_state == "wait_count":
+                    if int(getattr(msg, "mission_type", 0)) == mission_type:
+                        sync_expected_count = int(msg.count)
+                        sync_items = []
+                        if sync_expected_count == 0:
+                            with self.lock:
+                                if self.mission_data.get("waypoints"):
+                                    self.mission_data["waypoints"] = []
+                                    self._metadata_dirty = True
+                            sync_state = "idle"
+                        else:
+                            conn.mav.mission_request_int_send(
+                                veh_sysid, veh_compid, 0, mission_type
+                            )
+                            sync_state = "wait_item"
+                            sync_last_action = now
+                elif mtype == "MISSION_ITEM_INT" and sync_state == "wait_item":
+                    seq = int(msg.seq)
+                    if seq == len(sync_items):
+                        sync_items.append(
+                            {
+                                "seq": seq,
+                                "frame": int(msg.frame),
+                                "command": int(msg.command),
+                                "lat_e7": int(msg.x),
+                                "lon_e7": int(msg.y),
+                                "alt_m": float(msg.z),
+                            }
+                        )
+                        if len(sync_items) >= sync_expected_count:
+                            with self.lock:
+                                changed = self.mission_data.get("waypoints") != sync_items
+                                if changed:
+                                    self.mission_data["waypoints"] = list(sync_items)
+                                    if sync_items[0]["lat_e7"] != 0 or sync_items[0]["lon_e7"] != 0:
+                                        self.mission_data["home"] = dict(sync_items[0])
+                                    self._metadata_dirty = True
+                            sync_state = "idle"
+                        else:
+                            conn.mav.mission_request_int_send(
+                                veh_sysid, veh_compid, len(sync_items), mission_type
+                            )
+                            sync_last_action = now
+
+                with self.lock:
+                    if self.live_t0 is None:
+                        self.live_t0 = now
+                    self.live_state["t_rel_s"] = round(now - self.live_t0, 3)
+                    self.live_packets += 1
+                    txt = apply_mavlink_message(self.live_state, msg, text_asm)
+                    if txt is not None:
+                        self.live_texts.append(txt)
+                        if "Mission" in txt or "WP" in txt:
+                            self._sync_mission_requested = True
+        finally:
+            if writer is not None:
+                writer.close()
+            conn.close()
+
+    def metadata_payload(self) -> Dict[str, Any]:
+        with self.lock:
+            mission_copy = {
+                "home": dict(self.mission_data["home"]) if self.mission_data.get("home") else None,
+                "waypoints": list(self.mission_data.get("waypoints", [])),
+            }
+            target_copy = dict(self.target_data)
+        return {
+            "type": "metadata",
+            "mode": self.mode,
+            "mission": mission_copy,
+            "target": target_copy,
+            "tlogs": list_tlogs(),
+            "current_tlog": self.timeline.path.name if self.timeline else None,
+            "duration_s": self.timeline.duration_s if self.timeline else 0.0,
+            "release_times_s": self.timeline.release_times_s if self.timeline else [],
+            "release_events": self.timeline.release_events if self.timeline else [],
+            "playing": self.replay_playing,
+            "speed": self.replay_speed,
+            "recording_file": self.recording_file,
+        }
+
+    def next_broadcast_payload(self, dt_wall_s: float) -> Optional[Dict[str, Any]]:
+        if self.mode == "live":
+            with self.lock:
+                if self.live_state["lat_e7"] == 0 and not self.live_texts:
+                    return None
+                frame = dict(self.live_state)
+                frame["drop"] = dict(self.live_state["drop"])
+                frame["status_texts"] = list(self.live_texts)
+                self.live_texts.clear()
+            return {"type": "telemetry", "mode": "live", "frame": frame}
+
+        if self.timeline is None or not self.timeline.frames:
+            return None
+
+        if self.replay_playing:
+            self.replay_time_s = min(
+                self.timeline.duration_s,
+                self.replay_time_s + dt_wall_s * self.replay_speed,
+            )
+            if self.replay_time_s >= self.timeline.duration_s:
+                self.replay_playing = False
+
+        idx = bisect_right(self.timeline_times, self.replay_time_s) - 1
+        idx = max(0, min(idx, len(self.timeline.frames) - 1))
+        frame = dict(self.timeline.frames[idx])
+
+        texts: List[str] = []
+        if idx > self.last_replay_sent_idx and self.last_replay_sent_idx >= 0:
+            for j in range(self.last_replay_sent_idx + 1, idx + 1):
+                texts.extend(self.timeline.frames[j].get("status_texts", []))
+        elif self.last_replay_sent_idx < 0:
+            texts.extend(frame.get("status_texts", []))
+        self.last_replay_sent_idx = idx
+        frame["status_texts"] = texts
+
+        return {
+            "type": "telemetry",
+            "mode": "replay",
+            "playing": self.replay_playing,
+            "speed": self.replay_speed,
+            "replay_time_s": round(self.replay_time_s, 3),
+            "duration_s": self.timeline.duration_s,
+            "frame": frame,
+        }
+
+    async def handle_command(self, cmd: Dict[str, Any]) -> None:
+        action = cmd.get("action")
+        if action == "set_mode":
+            target_mode = cmd.get("mode", "replay")
+            if target_mode == "live":
+                self.mode = "live"
+                with self.lock:
+                    self.mission_data = {"home": dict(DEFAULT_HOME), "waypoints": []}
+                self._start_live_reader()
+            else:
+                self._stop_live_reader()
+                self.mode = "replay"
+                self.mission_data = load_mission_json(self.mission_path)
+                tlog_name = cmd.get("tlog")
+                tlog_path = (TLOG_DIR / tlog_name) if tlog_name else None
+                self._load_replay(tlog_path)
+            await self.broadcast(self.metadata_payload())
+        elif action == "select_tlog" and cmd.get("tlog"):
+            self._stop_live_reader()
+            self.mode = "replay"
+            self.mission_data = load_mission_json(self.mission_path)
+            self._load_replay(TLOG_DIR / str(cmd["tlog"]))
+            await self.broadcast(self.metadata_payload())
+        elif action == "set_target":
+            self.set_target(
+                lat=cmd["lat"],
+                lon=cmd["lon"],
+                alt_rel_home_m=float(cmd.get("alt_rel_home_m", 0.0)),
+                active=bool(cmd.get("active", True)),
+            )
+            self.consume_metadata_dirty()
+            await self.broadcast(self.metadata_payload())
+        elif action == "reset_drop":
+            self.request_reset_drop()
+        elif action == "sync_mission":
+            self.request_mission_sync()
+        elif action == "play":
+            if self.timeline and self.replay_time_s >= self.timeline.duration_s:
+                self.replay_time_s = 0.0
+                self.last_replay_sent_idx = -1
+            self.replay_playing = True
+            await self.broadcast(self.metadata_payload())
+        elif action == "pause":
+            self.replay_playing = False
+            await self.broadcast(self.metadata_payload())
+        elif action == "seek":
+            if self.timeline:
+                t = float(cmd.get("time_s", 0.0))
+                self.replay_time_s = max(0.0, min(self.timeline.duration_s, t))
+                self.last_replay_sent_idx = -1
+                payload = self.next_broadcast_payload(0.0)
+                if payload:
+                    await self.broadcast(payload)
+        elif action == "set_speed":
+            spd = float(cmd.get("speed", 1.0))
+            self.replay_speed = max(0.1, min(16.0, spd))
+            await self.broadcast(self.metadata_payload())
+
+    async def broadcast(self, payload: Dict[str, Any]) -> None:
+        if not self.clients:
+            return
+        msg_str = json.dumps(payload)
+        dead: List[web.WebSocketResponse] = []
+        for ws in list(self.clients):
+            try:
+                await ws.send_str(msg_str)
+            except Exception:
+                dead.append(ws)
+        for ws in dead:
+            self.clients.discard(ws)
+
+    def shutdown(self) -> None:
+        self._stop_live_reader()
+
+
+@web.middleware
+async def cors_middleware(request: web.Request, handler: Any) -> web.StreamResponse:
+    if request.method == "OPTIONS":
+        resp: web.StreamResponse = web.Response(status=204)
+    else:
+        resp = await handler(request)
+    resp.headers["Access-Control-Allow-Origin"] = "*"
+    resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+    resp.headers["Access-Control-Allow-Headers"] = "Content-Type"
+    return resp
+
+
+RUNTIME_KEY = web.AppKey("runtime", BridgeRuntime)
+BROADCASTER_KEY = web.AppKey("broadcaster", asyncio.Task)
+
+
+def build_app(runtime: BridgeRuntime) -> web.Application:
+    app = web.Application(middlewares=[cors_middleware])
+    app[RUNTIME_KEY] = runtime
+
+    async def handle_ws(request: web.Request) -> web.WebSocketResponse:
+        ws = web.WebSocketResponse()
+        await ws.prepare(request)
+        runtime.clients.add(ws)
+        await ws.send_str(json.dumps(runtime.metadata_payload()))
+        if runtime.mode == "replay":
+            snap = runtime.next_broadcast_payload(0.0)
+            if snap:
+                await ws.send_str(json.dumps(snap))
+
+        try:
+            async for msg in ws:
+                if msg.type == WSMsgType.TEXT:
+                    try:
+                        data = json.loads(msg.data)
+                        await runtime.handle_command(data)
+                    except Exception as exc:
+                        await ws.send_str(json.dumps({"type": "error", "message": str(exc)}))
+        finally:
+            runtime.clients.discard(ws)
+        return ws
+
+    async def handle_status(request: web.Request) -> web.Response:
+        with runtime.lock:
+            wp_count = len(runtime.mission_data.get("waypoints", []))
+            tgt = dict(runtime.target_data)
+        return web.json_response(
+            {
+                "ok": True,
+                "mode": runtime.mode,
+                "clients": len(runtime.clients),
+                "live_packets": runtime.live_packets,
+                "waypoints_count": wp_count,
+                "target": tgt,
+                "current_tlog": runtime.timeline.path.name if runtime.timeline else None,
+                "duration_s": runtime.timeline.duration_s if runtime.timeline else 0.0,
+            }
+        )
+
+    async def handle_tlogs(request: web.Request) -> web.Response:
+        return web.json_response({"tlogs": list_tlogs()})
+
+    async def handle_mission(request: web.Request) -> web.Response:
+        with runtime.lock:
+            return web.json_response(dict(runtime.mission_data))
+
+    async def handle_set_target(request: web.Request) -> web.Response:
+        try:
+            body = await request.json()
+            tgt = runtime.set_target(
+                lat=body["lat"],
+                lon=body["lon"],
+                alt_rel_home_m=float(body.get("alt_rel_home_m", 0.0)),
+                active=bool(body.get("active", True)),
+            )
+            runtime.consume_metadata_dirty()
+            await runtime.broadcast(runtime.metadata_payload())
+            return web.json_response({"ok": True, "target": tgt})
+        except Exception as exc:
+            return web.json_response({"ok": False, "error": str(exc)}, status=400)
+
+    async def handle_reset_drop(request: web.Request) -> web.Response:
+        runtime.request_reset_drop()
+        return web.json_response({"ok": True})
+
+    async def handle_sync_mission(request: web.Request) -> web.Response:
+        runtime.request_mission_sync()
+        return web.json_response({"ok": True})
+
+    async def broadcaster_task(app_ref: web.Application) -> None:
+        last_t = time.monotonic()
+        try:
+            while True:
+                await asyncio.sleep(0.05)  # 20 Hz
+                now = time.monotonic()
+                dt = now - last_t
+                last_t = now
+                if runtime.consume_metadata_dirty():
+                    await runtime.broadcast(runtime.metadata_payload())
+                payload = runtime.next_broadcast_payload(dt)
+                if payload is not None:
+                    await runtime.broadcast(payload)
+        except asyncio.CancelledError:
+            pass
+
+    async def on_startup(app_ref: web.Application) -> None:
+        app_ref[BROADCASTER_KEY] = asyncio.create_task(broadcaster_task(app_ref))
+
+    async def on_cleanup(app_ref: web.Application) -> None:
+        task = app_ref.get(BROADCASTER_KEY)
+        if task is not None:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        runtime.shutdown()
+
+    app.router.add_get("/ws", handle_ws)
+    app.router.add_get("/api/status", handle_status)
+    app.router.add_get("/api/tlogs", handle_tlogs)
+    app.router.add_get("/api/mission", handle_mission)
+    app.router.add_post("/api/target", handle_set_target)
+    app.router.add_post("/api/reset_drop", handle_reset_drop)
+    app.router.add_post("/api/sync_mission", handle_sync_mission)
+    if ASSETS_DIR.exists():
+        app.router.add_static("/assets", ASSETS_DIR)
+    if VIEWER_DIST.exists():
+        async def handle_index(_req: web.Request) -> web.FileResponse:
+            return web.FileResponse(VIEWER_DIST / "index.html")
+        app.router.add_get("/", handle_index)
+        app.router.add_static("/", VIEWER_DIST)
+
+    app.on_startup.append(on_startup)
+    app.on_cleanup.append(on_cleanup)
+    return app
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Bridge MAVLink -> WebSocket KRTI LELA")
+    parser.add_argument("--mode", choices=["live", "replay"], default="live")
+    parser.add_argument("--mavlink", default="udpin:127.0.0.1:14551")
+    parser.add_argument("--tlog", type=Path, default=None)
+    parser.add_argument("--mission", type=Path, default=DEFAULT_MISSION)
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--no-record", action="store_true")
+    args = parser.parse_args()
+
+    runtime = BridgeRuntime(
+        mode=args.mode,
+        mavlink_addr=args.mavlink,
+        tlog_path=args.tlog,
+        mission_path=args.mission,
+        record_live=not args.no_record,
+    )
+    app = build_app(runtime)
+    print(
+        f"[BRIDGE] Mode={args.mode} | WS=ws://{args.host}:{args.port}/ws | "
+        f"Assets=/assets -> {ASSETS_DIR}",
+        flush=True,
+    )
+    web.run_app(app, host=args.host, port=args.port, print=None)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

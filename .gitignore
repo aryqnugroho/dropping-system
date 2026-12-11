@@ -1,0 +1,25 @@
+# Environment variables & sensitive credentials (JANGAN PERNAH di-commit!)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*secret*
+*credential*
+
+# Python virtual environment & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Downloaded SITL binaries & runtime working files
+sitl/bin/
+sitl/runtime/
+logs/
+
+# Web viewer dependencies, caches & build output
+viewer/node_modules/
+viewer/dist/
+**/.impeccable/

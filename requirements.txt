@@ -1,0 +1,4 @@
+pymavlink>=2.4.41
+aiohttp>=3.9.0
+numpy>=1.24.0
+pytest>=8.0.0

@@ -37,6 +37,8 @@ def make_empty_state() -> Dict[str, Any]:
     """Membuat dictionary state telemetri terpadu untuk WebSocket viewer."""
     return {
         "t_rel_s": 0.0,
+        "pos_boot_ms": 0,
+        "att_boot_ms": 0,
         "lat_e7": 0,
         "lon_e7": 0,
         "alt_msl_m": 0.0,
@@ -103,6 +105,7 @@ def apply_mavlink_message(
             int(msg.base_mode) & mavutil.mavlink.MAV_MODE_FLAG_SAFETY_ARMED
         )
     elif mtype == "GLOBAL_POSITION_INT":
+        state["pos_boot_ms"] = int(getattr(msg, "time_boot_ms", 0) or 0)
         state["lat_e7"] = int(msg.lat)
         state["lon_e7"] = int(msg.lon)
         state["alt_msl_m"] = float(msg.alt) / 1000.0
@@ -112,6 +115,7 @@ def apply_mavlink_message(
         state["vd"] = float(msg.vz) / 100.0
         state["groundspeed"] = math.hypot(state["vn"], state["ve"])
     elif mtype == "ATTITUDE":
+        state["att_boot_ms"] = int(getattr(msg, "time_boot_ms", 0) or 0)
         state["roll"] = float(msg.roll)
         state["pitch"] = float(msg.pitch)
         state["yaw"] = float(msg.yaw)
@@ -171,6 +175,7 @@ class TlogTimeline:
     frames: List[Dict[str, Any]]
     release_times_s: List[float] = field(default_factory=list)
     release_events: List[Dict[str, Any]] = field(default_factory=list)
+    home: Optional[Dict[str, Any]] = None
 
 
 def _snapshot(state: Dict[str, Any], t_rel_s: float, texts: List[str]) -> Dict[str, Any]:
@@ -198,6 +203,8 @@ def load_tlog_timeline(path: Path, sample_hz: float = 30.0) -> TlogTimeline:
     last_emit_t: float = -1.0
     sample_dt = 1.0 / sample_hz
     prev_servo8 = 1100
+    tlog_home: Optional[Dict[str, Any]] = None
+    first_pos_home: Optional[Dict[str, Any]] = None
 
     try:
         while True:
@@ -208,6 +215,16 @@ def load_tlog_timeline(path: Path, sample_hz: float = 30.0) -> TlogTimeline:
             if mtype == "BAD_DATA":
                 continue
 
+            if mtype == "HOME_POSITION" and int(getattr(msg, "latitude", 0)) != 0:
+                tlog_home = {
+                    "seq": 0,
+                    "frame": 0,
+                    "command": 16,
+                    "lat_e7": int(msg.latitude),
+                    "lon_e7": int(msg.longitude),
+                    "alt_m": float(msg.altitude) / 1000.0,
+                }
+
             ts = float(getattr(msg, "_timestamp", 0.0) or 0.0)
             if t0 is None:
                 t0 = ts
@@ -216,6 +233,16 @@ def load_tlog_timeline(path: Path, sample_hz: float = 30.0) -> TlogTimeline:
             txt = apply_mavlink_message(state, msg, text_asm)
             if txt is not None:
                 pending_texts.append(txt)
+
+            if first_pos_home is None and state["lat_e7"] != 0:
+                first_pos_home = {
+                    "seq": 0,
+                    "frame": 0,
+                    "command": 16,
+                    "lat_e7": int(state["lat_e7"]),
+                    "lon_e7": int(state["lon_e7"]),
+                    "alt_m": float(state["alt_msl_m"]),
+                }
 
             cur_s8 = int(state["servo8_pwm"])
             crossed_release = prev_servo8 < 1700 <= cur_s8
@@ -248,4 +275,5 @@ def load_tlog_timeline(path: Path, sample_hz: float = 30.0) -> TlogTimeline:
         frames=frames,
         release_times_s=release_times_s,
         release_events=release_events,
+        home=tlog_home or first_pos_home,
     )

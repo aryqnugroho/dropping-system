@@ -15,6 +15,10 @@ param(
     [double]$WindDir = -1,
     [double]$WindTurb = -1,
     [int]$Speedup = 1,
+    [double]$HomeLat = -7.6181431,
+    [double]$HomeLon = 112.8460063,
+    [double]$HomeAlt = 15.0,
+    [double]$HomeHeading = 90.0,
     [switch]$NoWipe,
     [bool]$UploadMission = $false,
     [switch]$ArmAuto
@@ -105,10 +109,11 @@ try {
         Remove-Item $OverridePath -Force
     }
 
+    $HomeArg = ("{0:F7},{1:F7},{2:F1},{3:F1}" -f $HomeLat, $HomeLon, $HomeAlt, $HomeHeading)
     $SitlArgs = @(
         "--model", "plane",
         "--speedup", "$Speedup",
-        "--home", "-7.9770000,110.5640000,185.0,90.0",
+        "--home", $HomeArg,
         "--defaults", ($DefaultsList -join ","),
         "--serial0", "udpclient:127.0.0.1:14550",
         "--serial1", "udpclient:127.0.0.1:14551",
@@ -121,7 +126,7 @@ try {
     Write-Host "============================================================" -ForegroundColor Cyan
     Write-Host "  KRTI LELA - Simulasi ArduPlane 4.7.x SITL ($ResolvedMode)" -ForegroundColor Cyan
     Write-Host "============================================================" -ForegroundColor Cyan
-    Write-Host "Home      : -7.9770000, 110.5640000, 185m MSL, Heading 90 deg"
+    Write-Host "Home      : $HomeLat, $HomeLon, $HomeAlt m MSL, Heading $HomeHeading deg"
     Write-Host "Output 0  : UDP 127.0.0.1:14550 -> Mission Planner (Windows)"
     Write-Host "Output 1  : UDP 127.0.0.1:14551 -> Web Viewer Bridge"
     Write-Host "Output 2  : TCP 127.0.0.1:5762  -> Upload Misi & Skrip Kontrol"

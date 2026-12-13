@@ -41,8 +41,8 @@ MISSION_PATH = REPO_ROOT / "sitl" / "mission_drop.waypoints"
 TLOG_DIR = REPO_ROOT / "logs" / "tlogs"
 LOG_PATH = REPO_ROOT / "logs" / "stage2_verification.log"
 
-TARGET_LAT_E7 = -79770000
-TARGET_LON_E7 = 1105685000
+TARGET_LAT_E7 = -76181431
+TARGET_LON_E7 = 1128505379
 
 RELEASE_RE = re.compile(
     r"DROP:\s*RELEASE!\s*h=([-\d.]+)\s+vn=([-\d.]+)\s+ve=([-\d.]+)\s+vd=([-\d.]+)\s+"
@@ -105,7 +105,7 @@ def run_single_scenario(name: str, wind_spd: float, wind_dir: float) -> Scenario
         "--speedup",
         "8",
         "--home",
-        "-7.9770000,110.5640000,185.0,90.0",
+        "-7.6181431,112.8460063,15.0,90.0",
         "--defaults",
         "../plane_base.parm,../lela_drop.parm,override.parm",
         "--serial0",

@@ -14,7 +14,7 @@ import threading
 import time
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from aiohttp import WSMsgType, web
+from aiohttp import ClientSession, ClientTimeout, WSMsgType, web
 from pymavlink import mavutil
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -34,21 +34,27 @@ import upload_mission  # noqa: E402
 
 ASSETS_DIR = REPO_ROOT / "assets"
 TLOG_DIR = REPO_ROOT / "logs" / "tlogs"
+TILE_CACHE_DIR = REPO_ROOT / "logs" / "tile_cache"
 DEFAULT_MISSION = REPO_ROOT / "sitl" / "mission_drop.waypoints"
 VIEWER_DIST = REPO_ROOT / "viewer" / "dist"
+
+TILE_URLS = {
+    "osm": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    "satellite": "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+}
 
 DEFAULT_HOME: Dict[str, Any] = {
     "seq": 0,
     "frame": 0,
     "command": 16,
-    "lat_e7": -79770000,
-    "lon_e7": 1105640000,
-    "alt_m": 185.0,
+    "lat_e7": -76181431,
+    "lon_e7": 1128460063,
+    "alt_m": 15.0,
 }
 
 DEFAULT_TARGET: Dict[str, Any] = {
-    "lat_e7": -79770000,
-    "lon_e7": 1105685000,
+    "lat_e7": -76181431,
+    "lon_e7": 1128505379,
     "alt_rel_home_m": 0.0,
     "active": True,
 }
@@ -254,6 +260,8 @@ class BridgeRuntime:
         veh_sysid = 0
         veh_compid = 0
         last_gcs_hb = 0.0
+        intervals_sent_count = 0
+        last_intervals_sent = 0.0
 
         # State machine sinkronisasi misi FC (non-blocking)
         sync_state = "idle"
@@ -278,6 +286,30 @@ class BridgeRuntime:
                         0,
                     )
                     last_gcs_hb = now
+
+                # Minta stream 50 Hz untuk posisi & attitude agar viewer bergerak sehalus log viewer resmi
+                if veh_sysid and intervals_sent_count < 2 and (now - last_intervals_sent) >= 3.0:
+                    for msg_id, interval_us in (
+                        (33, 20000),  # GLOBAL_POSITION_INT 50 Hz
+                        (30, 20000),  # ATTITUDE 50 Hz
+                        (74, 50000),  # VFR_HUD 20 Hz
+                        (36, 50000),  # SERVO_OUTPUT_RAW 20 Hz
+                    ):
+                        conn.mav.command_long_send(
+                            veh_sysid,
+                            veh_compid,
+                            mavutil.mavlink.MAV_CMD_SET_MESSAGE_INTERVAL,
+                            0,
+                            float(msg_id),
+                            float(interval_us),
+                            0.0,
+                            0.0,
+                            0.0,
+                            0.0,
+                            0.0,
+                        )
+                    intervals_sent_count += 1
+                    last_intervals_sent = now
 
                 # Proses antrean PARAM_SET (DRP_LAT_HI/LO, DRP_LON_HI/LO, DRP_RESET, dll.)
                 if veh_sysid:
@@ -425,6 +457,7 @@ class BridgeRuntime:
             "target": target_copy,
             "tlogs": list_tlogs(),
             "current_tlog": self.timeline.path.name if self.timeline else None,
+            "tlog_home": self.timeline.home if self.timeline else None,
             "duration_s": self.timeline.duration_s if self.timeline else 0.0,
             "release_times_s": self.timeline.release_times_s if self.timeline else [],
             "release_events": self.timeline.release_events if self.timeline else [],
@@ -614,11 +647,14 @@ async def cors_middleware(request: web.Request, handler: Any) -> web.StreamRespo
 
 RUNTIME_KEY = web.AppKey("runtime", BridgeRuntime)
 BROADCASTER_KEY = web.AppKey("broadcaster", asyncio.Task)
+HTTP_SESSION_KEY = web.AppKey("http_session", ClientSession)
+TILE_SEM_KEY = web.AppKey("tile_sem", asyncio.Semaphore)
 
 
 def build_app(runtime: BridgeRuntime) -> web.Application:
     app = web.Application(middlewares=[cors_middleware])
     app[RUNTIME_KEY] = runtime
+    app[TILE_SEM_KEY] = asyncio.Semaphore(6)
 
     async def handle_ws(request: web.Request) -> web.WebSocketResponse:
         ws = web.WebSocketResponse()
@@ -689,11 +725,93 @@ def build_app(runtime: BridgeRuntime) -> web.Application:
         runtime.request_mission_sync()
         return web.json_response({"ok": True})
 
+    async def handle_replay_timeline(request: web.Request) -> web.Response:
+        tl = runtime.timeline
+        if tl is None:
+            return web.json_response(
+                {
+                    "ok": True,
+                    "current_tlog": None,
+                    "duration_s": 0.0,
+                    "home": None,
+                    "release_times_s": [],
+                    "release_events": [],
+                    "frames": [],
+                }
+            )
+        return web.json_response(
+            {
+                "ok": True,
+                "current_tlog": tl.path.name,
+                "duration_s": tl.duration_s,
+                "home": tl.home,
+                "release_times_s": tl.release_times_s,
+                "release_events": tl.release_events,
+                "frames": tl.frames,
+            }
+        )
+
+    async def handle_tile(request: web.Request) -> web.Response:
+        layer = request.match_info["layer"]
+        if layer not in TILE_URLS:
+            return web.json_response({"ok": False, "error": "Layer peta tidak dikenal"}, status=400)
+        try:
+            z = int(request.match_info["z"])
+            x = int(request.match_info["x"])
+            y = int(request.match_info["y"])
+        except ValueError:
+            return web.json_response({"ok": False, "error": "Koordinat tile invalid"}, status=400)
+
+        max_idx = 1 << z
+        if not (0 <= z <= 19 and 0 <= x < max_idx and 0 <= y < max_idx):
+            return web.json_response({"ok": False, "error": "Indeks tile di luar batas"}, status=400)
+
+        cache_path = TILE_CACHE_DIR / layer / str(z) / str(x) / f"{y}.png"
+        if cache_path.exists() and cache_path.stat().st_size > 0:
+            data = await asyncio.to_thread(cache_path.read_bytes)
+            ctype = "image/jpeg" if data.startswith(b"\xff\xd8") else "image/png"
+            return web.Response(
+                body=data,
+                content_type=ctype,
+                headers={"Cache-Control": "public, max-age=604800"},
+            )
+
+        url = TILE_URLS[layer].format(z=z, x=x, y=y)
+        session = app.get(HTTP_SESSION_KEY)
+        if session is None:
+            return web.Response(status=503, text="HTTP session belum siap")
+
+        try:
+            async with app[TILE_SEM_KEY]:
+                async with session.get(url) as resp:
+                    if resp.status != 200:
+                        return web.Response(status=502, text=f"Upstream tile HTTP {resp.status}")
+                    data = await resp.read()
+        except Exception as exc:
+            return web.Response(status=502, text=f"Gagal mengambil tile: {exc}")
+
+        if not data:
+            return web.Response(status=502, text="Tile kosong")
+
+        def _save_atomic(path: Path, payload: bytes) -> None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_bytes(payload)
+            tmp.replace(path)
+
+        await asyncio.to_thread(_save_atomic, cache_path, data)
+        ctype = "image/jpeg" if data.startswith(b"\xff\xd8") else "image/png"
+        return web.Response(
+            body=data,
+            content_type=ctype,
+            headers={"Cache-Control": "public, max-age=604800"},
+        )
+
     async def broadcaster_task(app_ref: web.Application) -> None:
         last_t = time.monotonic()
         try:
             while True:
-                await asyncio.sleep(1.0 / 30.0)  # 30 Hz
+                await asyncio.sleep(0.02)  # 50 Hz
                 now = time.monotonic()
                 dt = now - last_t
                 last_t = now
@@ -706,6 +824,10 @@ def build_app(runtime: BridgeRuntime) -> web.Application:
             pass
 
     async def on_startup(app_ref: web.Application) -> None:
+        app_ref[HTTP_SESSION_KEY] = ClientSession(
+            headers={"User-Agent": "KRTI-LELA-DropViewer/1.0 (+https://github.com/aryqnugroho/dropping-system)"},
+            timeout=ClientTimeout(total=10.0),
+        )
         app_ref[BROADCASTER_KEY] = asyncio.create_task(broadcaster_task(app_ref))
 
     async def on_cleanup(app_ref: web.Application) -> None:
@@ -713,12 +835,17 @@ def build_app(runtime: BridgeRuntime) -> web.Application:
         if task is not None:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
+        session = app_ref.get(HTTP_SESSION_KEY)
+        if session is not None and not session.closed:
+            await session.close()
         runtime.shutdown()
 
     app.router.add_get("/ws", handle_ws)
     app.router.add_get("/api/status", handle_status)
     app.router.add_get("/api/tlogs", handle_tlogs)
     app.router.add_get("/api/mission", handle_mission)
+    app.router.add_get("/api/replay_timeline", handle_replay_timeline)
+    app.router.add_get("/api/tiles/{layer}/{z}/{x}/{y}.png", handle_tile)
     app.router.add_post("/api/target", handle_set_target)
     app.router.add_post("/api/reset_drop", handle_reset_drop)
     app.router.add_post("/api/sync_mission", handle_sync_mission)

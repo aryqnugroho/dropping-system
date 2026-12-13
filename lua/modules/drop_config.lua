@@ -26,8 +26,8 @@ local M = {
     -- Koordinat target drop default (int32 degE7), independen dari nomor waypoint!
     -- Dapat diubah langsung dari Web Viewer lewat parameter DRP_LAT_HI/LO, DRP_LON_HI/LO, DRP_TGT_ALT.
     target = {
-        default_lat_e7 = -79770000,
-        default_lon_e7 = 1105685000,
+        default_lat_e7 = -76181431,
+        default_lon_e7 = 1128505379,
         default_alt_rel_home_m = 0.0,
         default_active = 1,
     },

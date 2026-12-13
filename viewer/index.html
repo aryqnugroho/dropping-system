@@ -33,9 +33,16 @@
 
         <div class="seg-group" role="group" aria-label="Mode Kamera">
           <button type="button" class="seg-btn active" data-cam="orbit">Orbit</button>
+          <button type="button" class="seg-btn" data-cam="follow">Follow</button>
           <button type="button" class="seg-btn" data-cam="chase">Chase</button>
           <button type="button" class="seg-btn" data-cam="target">Target</button>
           <button type="button" class="seg-btn" data-cam="top">Top</button>
+        </div>
+
+        <div class="seg-group" role="group" aria-label="Lapisan Peta">
+          <button type="button" class="seg-btn active" data-map="osm">OSM</button>
+          <button type="button" class="seg-btn" data-map="satellite">Satelit</button>
+          <button type="button" class="seg-btn" data-map="grid">Grid</button>
         </div>
 
         <div class="tool-actions">
@@ -197,6 +204,7 @@
           <span class="leg-item"><i class="swatch" style="background:#d29922"></i>Prediksi / Impact</span>
           <span class="leg-item"><i class="swatch" style="background:#e5534b"></i>Target Drop</span>
         </div>
+        <div id="map-attrib" class="viewport-attrib">© OpenStreetMap contributors</div>
       </section>
 
       <aside class="rail rail-right" id="rail-right" aria-label="Panel Target Drop dan Log GCS">
@@ -208,11 +216,11 @@
             <div class="form-grid-2">
               <label class="field">
                 <span>Latitude (deg)</span>
-                <input id="tgt-lat" type="text" value="-7.9770000" required spellcheck="false" autocomplete="off" />
+                <input id="tgt-lat" type="text" value="-7.6181431" required spellcheck="false" autocomplete="off" />
               </label>
               <label class="field">
                 <span>Longitude (deg)</span>
-                <input id="tgt-lon" type="text" value="110.5685000" required spellcheck="false" autocomplete="off" />
+                <input id="tgt-lon" type="text" value="112.8505379" required spellcheck="false" autocomplete="off" />
               </label>
             </div>
             <label class="field">

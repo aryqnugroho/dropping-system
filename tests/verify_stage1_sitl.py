@@ -120,7 +120,7 @@ def main() -> int:
         "--speedup",
         "5",
         "--home",
-        "-7.9770000,110.5640000,185.0,90.0",
+        "-7.6181431,112.8460063,15.0,90.0",
         "--defaults",
         "../plane_base.parm,../lela_drop.parm",
         "--serial0",
@@ -259,7 +259,7 @@ def main() -> int:
         )
         wp5 = conn_ctrl.recv_match(type="MISSION_ITEM_INT", blocking=True, timeout=5.0)
         assert wp5 is not None, "Gagal readback WP5"
-        assert int(wp5.x) == -79770000 and int(wp5.y) == 1105685000, (
+        assert int(wp5.x) == -76181431 and int(wp5.y) == 1128505379, (
             f"Koordinat WP5 tidak cocok: ({wp5.x}, {wp5.y})"
         )
         log(

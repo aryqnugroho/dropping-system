@@ -9,6 +9,12 @@ const STAT_LABELS = {
   "3": ["RELEASED!", "pill-ok"]
 };
 
+const MAP_ATTRIB = {
+  osm: "© OpenStreetMap contributors",
+  satellite: "© Esri World Imagery",
+  grid: ""
+};
+
 const PAUSE_ICON =
   '<rect x="6" y="4" width="4" height="16" rx="1"></rect><rect x="14" y="4" width="4" height="16" rx="1"></rect>';
 const PLAY_ICON =
@@ -48,6 +54,8 @@ async function boot() {
 
   const elModeBtns = document.querySelectorAll("[data-mode]");
   const elCamBtns = document.querySelectorAll("[data-cam]");
+  const elMapBtns = document.querySelectorAll("[data-map]");
+  const elMapAttrib = document.getElementById("map-attrib");
   const elTlogWrap = document.getElementById("tlog-wrap");
   const elTlogSelect = document.getElementById("tlog-select");
   const elTrueScale = document.getElementById("true-scale-toggle");
@@ -109,6 +117,9 @@ async function boot() {
   let ws = null;
   let currentMode = "live";
   let isPlaying = true;
+  let replaySpeed = 1.0;
+  let localReplayActive = false;
+  let replayFetchGen = 0;
   let userSeeking = false;
   let lastTlogKey = null;
   let lastHudPaintMs = 0;
@@ -173,7 +184,8 @@ async function boot() {
 
   function updateReplayControls(playing, speed, tNow, duration) {
     isPlaying = Boolean(playing);
-    scene3d.setPlaybackState({ mode: currentMode, playing: isPlaying, speed: speed || 1.0 });
+    if (speed) replaySpeed = Number(speed);
+    scene3d.setPlaybackState({ mode: currentMode, playing: isPlaying, speed: replaySpeed });
 
     setText(elPlayLbl, isPlaying ? "Pause" : "Play");
     const wantIcon = isPlaying ? PAUSE_ICON : PLAY_ICON;
@@ -182,7 +194,7 @@ async function boot() {
     }
 
     elSpeedBtns.forEach((btn) => {
-      btn.classList.toggle("active", Math.abs(Number(btn.dataset.speed) - (speed || 1)) < 0.05);
+      btn.classList.toggle("active", Math.abs(Number(btn.dataset.speed) - replaySpeed) < 0.05);
     });
     if (!userSeeking && duration > 0) {
       elTimeline.max = duration.toFixed(2);
@@ -209,6 +221,98 @@ async function boot() {
     }
   }
 
+  function renderTelemetryHud(f, dropEvt, forcePaint = false) {
+    if (!f) return;
+    if (Array.isArray(f.status_texts)) {
+      for (const t of f.status_texts) appendLog(t);
+    }
+
+    const drp = f.drop || {};
+    const statKey = drp.DRP_STAT !== undefined ? String(Math.round(drp.DRP_STAT)) : "0";
+    const discreteKey = `${f.mode}|${f.armed}|${f.wp_seq}|${statKey}`;
+    const nowMs = performance.now();
+
+    if (!forcePaint && discreteKey === lastDiscreteKey && nowMs - lastHudPaintMs < 80) {
+      return;
+    }
+    lastDiscreteKey = discreteKey;
+    lastHudPaintMs = nowMs;
+
+    setText(hud.mode, f.mode || "--");
+    setText(hud.armed, f.armed ? "ARMED" : "DISARMED");
+    setClass(hud.armed, f.armed ? "state-pill pill-danger" : "state-pill pill-muted");
+
+    setText(hud.ias, `${(f.airspeed || 0).toFixed(1)} m/s`);
+    setText(hud.gs, `${(f.groundspeed || 0).toFixed(1)} m/s`);
+    setText(hud.alt, `${(f.alt_agl_m || 0).toFixed(1)} m`);
+    setText(hud.hdg, `${Math.round(f.heading_deg || 0)}°`);
+
+    const rDeg = ((f.roll || 0) * 180) / Math.PI;
+    const pDeg = ((f.pitch || 0) * 180) / Math.PI;
+    setText(hud.att, `${rDeg.toFixed(1)}° / ${pDeg.toFixed(1)}°`);
+    setText(hud.wind, `${(f.wind_speed || 0).toFixed(1)} m/s @ ${Math.round(f.wind_from_deg || 0)}°`);
+    setText(hud.wp, `WP ${f.wp_seq ?? 0}`);
+    setText(hud.servo, `${f.servo8_pwm ?? 1100} µs`);
+
+    updateCompass(f.heading_deg, f.wind_from_deg, f.wind_speed);
+
+    const [statTxt, statCls] = STAT_LABELS[statKey] || ["STANDBY", "pill-muted"];
+    setText(hud.dropStat, statTxt);
+    setClass(hud.dropStat, `state-pill ${statCls}`);
+
+    setText(hud.distRel, drp.DRP_DIST !== undefined ? `${drp.DRP_DIST.toFixed(1)} m` : "--");
+    setText(hud.tgo, drp.DRP_TGO !== undefined ? `${drp.DRP_TGO.toFixed(2)} s` : "--");
+    setText(hud.xtk, drp.DRP_XTK !== undefined ? `${drp.DRP_XTK.toFixed(2)} m` : "--");
+    setText(hud.predMiss, drp.DRP_MISS !== undefined ? `${drp.DRP_MISS.toFixed(2)} m` : "--");
+
+    if (dropEvt && dropEvt.simMissTotal != null && f.t_rel_s >= dropEvt.tReleaseS) {
+      setText(
+        hud.simMiss,
+        `${dropEvt.simMissTotal.toFixed(2)} m (A:${dropEvt.simMissAlong.toFixed(1)} C:${dropEvt.simMissCross.toFixed(1)})`
+      );
+    } else {
+      setText(hud.simMiss, "--");
+    }
+  }
+
+  scene3d.setOnReplayFrame((frame, tNow, duration, playing, dropEvt, forcePaint) => {
+    if (!localReplayActive) return;
+    updateReplayControls(playing, replaySpeed, tNow, duration);
+    renderTelemetryHud(frame, dropEvt, forcePaint);
+  });
+
+  async function loadLocalReplayTimeline() {
+    const gen = ++replayFetchGen;
+    try {
+      const resp = await fetch("/api/replay_timeline");
+      if (!resp.ok || gen !== replayFetchGen) return;
+      const tl = await resp.json();
+      if (gen !== replayFetchGen || currentMode !== "replay") return;
+      localReplayActive = true;
+      replaySpeed = 1.0;
+      scene3d.setReplayTimeline(tl);
+      renderReleaseMarkers(tl.release_times_s, tl.duration_s);
+      updateReplayControls(true, replaySpeed, 0, tl.duration_s || 0);
+      // Pause server-side REPLAY broadcast loop so local 60-144Hz timeline owns playback
+      sendCmd({ action: "pause" });
+    } catch (err) {
+      console.error("Gagal memuat replay timeline lokal:", err);
+      localReplayActive = false;
+    }
+  }
+
+  function togglePlayPause() {
+    if (localReplayActive) {
+      if (!isPlaying && scene3d.renderSimTimeS >= scene3d.replayDurationS - 0.01) {
+        scene3d.setReplayTime(0, { snap: true });
+      }
+      isPlaying = !isPlaying;
+      updateReplayControls(isPlaying, replaySpeed, scene3d.renderSimTimeS, scene3d.replayDurationS);
+    } else {
+      sendCmd({ action: isPlaying ? "pause" : "play" });
+    }
+  }
+
   function connectWS() {
     const proto = window.location.protocol === "https:" ? "wss" : "ws";
     ws = new WebSocket(`${proto}://${window.location.host}/ws`);
@@ -232,6 +336,9 @@ async function boot() {
       }
       if (msg.type === "metadata") {
         syncModeButtons(msg.mode);
+        if (msg.mode !== "replay") {
+          localReplayActive = false;
+        }
 
         if (msg.mission) {
           scene3d.setMission(msg.mission);
@@ -254,11 +361,11 @@ async function boot() {
 
         const tlogKey = `${msg.mode}:${msg.current_tlog || ""}`;
         if (msg.mode === "replay" && tlogKey !== lastTlogKey) {
-          scene3d.resetFlightVisuals();
-          scene3d.setReplayReleaseEvents(msg.release_events);
-          renderReleaseMarkers(msg.release_times_s, msg.duration_s);
+          lastTlogKey = tlogKey;
+          loadLocalReplayTimeline();
+        } else {
+          lastTlogKey = tlogKey;
         }
-        lastTlogKey = tlogKey;
 
         elTlogSelect.innerHTML = "";
         for (const item of msg.tlogs || []) {
@@ -269,69 +376,20 @@ async function boot() {
           elTlogSelect.appendChild(opt);
         }
         elTlogSelect.disabled = (msg.tlogs || []).length === 0;
-        updateReplayControls(msg.playing, msg.speed, 0, msg.duration_s || 0);
+        if (!localReplayActive) {
+          updateReplayControls(msg.playing, msg.speed, 0, msg.duration_s || 0);
+        }
       } else if (msg.type === "telemetry") {
+        if (msg.mode === "replay" && localReplayActive) {
+          return;
+        }
         const f = msg.frame;
         if (!f) return;
-
         if (msg.mode === "replay") {
           updateReplayControls(msg.playing, msg.speed, msg.replay_time_s, msg.duration_s);
         }
-
-        // Feed 60fps interpolator immediately on every frame
         const dropEvt = scene3d.updateTelemetry(f);
-
-        if (Array.isArray(f.status_texts)) {
-          for (const t of f.status_texts) appendLog(t);
-        }
-
-        const drp = f.drop || {};
-        const statKey = drp.DRP_STAT !== undefined ? String(Math.round(drp.DRP_STAT)) : "0";
-        const discreteKey = `${f.mode}|${f.armed}|${f.wp_seq}|${statKey}`;
-        const nowMs = performance.now();
-
-        // Throttle routine DOM text paints (~12 Hz) unless discrete state changed
-        if (discreteKey === lastDiscreteKey && nowMs - lastHudPaintMs < 80) {
-          return;
-        }
-        lastDiscreteKey = discreteKey;
-        lastHudPaintMs = nowMs;
-
-        setText(hud.mode, f.mode || "--");
-        setText(hud.armed, f.armed ? "ARMED" : "DISARMED");
-        setClass(hud.armed, f.armed ? "state-pill pill-danger" : "state-pill pill-muted");
-
-        setText(hud.ias, `${(f.airspeed || 0).toFixed(1)} m/s`);
-        setText(hud.gs, `${(f.groundspeed || 0).toFixed(1)} m/s`);
-        setText(hud.alt, `${(f.alt_agl_m || 0).toFixed(1)} m`);
-        setText(hud.hdg, `${Math.round(f.heading_deg || 0)}°`);
-
-        const rDeg = ((f.roll || 0) * 180) / Math.PI;
-        const pDeg = ((f.pitch || 0) * 180) / Math.PI;
-        setText(hud.att, `${rDeg.toFixed(1)}° / ${pDeg.toFixed(1)}°`);
-        setText(hud.wind, `${(f.wind_speed || 0).toFixed(1)} m/s @ ${Math.round(f.wind_from_deg || 0)}°`);
-        setText(hud.wp, `WP ${f.wp_seq ?? 0}`);
-        setText(hud.servo, `${f.servo8_pwm ?? 1100} µs`);
-
-        updateCompass(f.heading_deg, f.wind_from_deg, f.wind_speed);
-
-        const [statTxt, statCls] = STAT_LABELS[statKey] || ["STANDBY", "pill-muted"];
-        setText(hud.dropStat, statTxt);
-        setClass(hud.dropStat, `state-pill ${statCls}`);
-
-        setText(hud.distRel, drp.DRP_DIST !== undefined ? `${drp.DRP_DIST.toFixed(1)} m` : "--");
-        setText(hud.tgo, drp.DRP_TGO !== undefined ? `${drp.DRP_TGO.toFixed(2)} s` : "--");
-        setText(hud.xtk, drp.DRP_XTK !== undefined ? `${drp.DRP_XTK.toFixed(2)} m` : "--");
-        setText(hud.predMiss, drp.DRP_MISS !== undefined ? `${drp.DRP_MISS.toFixed(2)} m` : "--");
-
-        if (dropEvt && dropEvt.simMissTotal != null && f.t_rel_s >= dropEvt.tReleaseS) {
-          setText(
-            hud.simMiss,
-            `${dropEvt.simMissTotal.toFixed(2)} m (A:${dropEvt.simMissAlong.toFixed(1)} C:${dropEvt.simMissCross.toFixed(1)})`
-          );
-        } else {
-          setText(hud.simMiss, "--");
-        }
+        renderTelemetryHud(f, dropEvt, false);
       }
     };
   }
@@ -345,7 +403,9 @@ async function boot() {
       setFeedback("Masukkan angka Latitude & Longitude yang valid.", "err");
       return;
     }
-    scene3d.resetFlightVisuals();
+    if (!localReplayActive) {
+      scene3d.resetFlightVisuals();
+    }
     sendCmd({ action: "set_target", lat, lon, alt_rel_home_m: alt, active: true });
     setFeedback(`Target dikirim ke FC: ${lat}, ${lon} (alt=${alt.toFixed(1)} m)`, "ok");
   });
@@ -356,7 +416,9 @@ async function boot() {
   });
 
   elResetDropBtn.addEventListener("click", () => {
-    scene3d.resetFlightVisuals();
+    if (!localReplayActive) {
+      scene3d.resetFlightVisuals();
+    }
     sendCmd({ action: "reset_drop" });
     setFeedback("Perintah reset servo drop dikirim ke FC.", "ok");
   });
@@ -368,6 +430,7 @@ async function boot() {
       const mode = btn.dataset.mode;
       if (mode === currentMode) return;
       lastTlogKey = null;
+      localReplayActive = false;
       syncModeButtons(mode);
       scene3d.setPlaybackState({ mode });
       scene3d.resetFlightVisuals();
@@ -378,6 +441,7 @@ async function boot() {
   elTlogSelect.addEventListener("change", () => {
     if (!elTlogSelect.value) return;
     lastTlogKey = null;
+    localReplayActive = false;
     scene3d.resetFlightVisuals();
     sendCmd({ action: "select_tlog", tlog: elTlogSelect.value });
   });
@@ -387,6 +451,17 @@ async function boot() {
       const cam = btn.dataset.cam;
       elCamBtns.forEach((b) => b.classList.toggle("active", b === btn));
       scene3d.setCameraMode(cam);
+    });
+  });
+
+  elMapBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const layer = btn.dataset.map;
+      elMapBtns.forEach((b) => b.classList.toggle("active", b === btn));
+      scene3d.setMapLayer(layer);
+      const attrib = MAP_ATTRIB[layer] || "";
+      elMapAttrib.textContent = attrib;
+      elMapAttrib.classList.toggle("hidden", !attrib);
     });
   });
 
@@ -412,20 +487,29 @@ async function boot() {
     elToggleRight.setAttribute("aria-pressed", String(!collapsed));
   });
 
-  elPlayBtn.addEventListener("click", () => {
-    sendCmd({ action: isPlaying ? "pause" : "play" });
-  });
+  elPlayBtn.addEventListener("click", togglePlayPause);
 
   elSpeedBtns.forEach((btn) => {
     btn.addEventListener("click", () => {
-      sendCmd({ action: "set_speed", speed: Number(btn.dataset.speed) });
+      const spd = Number(btn.dataset.speed);
+      if (localReplayActive) {
+        updateReplayControls(isPlaying, spd, scene3d.renderSimTimeS, scene3d.replayDurationS);
+      } else {
+        sendCmd({ action: "set_speed", speed: spd });
+      }
     });
   });
 
   elTimeline.addEventListener("pointerdown", () => { userSeeking = true; });
   elTimeline.addEventListener("pointerup", () => { userSeeking = false; });
   elTimeline.addEventListener("input", () => {
-    sendCmd({ action: "seek", time_s: Number(elTimeline.value) });
+    const t = Number(elTimeline.value);
+    if (localReplayActive) {
+      scene3d.setReplayTime(t, { snap: true });
+      updateReplayControls(isPlaying, replaySpeed, t, scene3d.replayDurationS);
+    } else {
+      sendCmd({ action: "seek", time_s: t });
+    }
   });
 
   window.addEventListener("keydown", (e) => {
@@ -433,7 +517,7 @@ async function boot() {
     const tag = document.activeElement?.tagName;
     if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || tag === "BUTTON") return;
     e.preventDefault();
-    sendCmd({ action: isPlaying ? "pause" : "play" });
+    togglePlayPause();
   });
 
   connectWS();

@@ -56,7 +56,7 @@ cd "$RUNTIME_DIR"
   -f plane \
   --no-mavproxy \
   --speedup "$SPEEDUP" \
-  -l "-7.9770000,110.5640000,185.0,90.0" \
+  -l "-7.6181431,112.8460063,15.0,90.0" \
   --add-param-file="$REPO_ROOT/sitl/plane_base.parm" \
   --add-param-file="$REPO_ROOT/sitl/lela_drop.parm" \
   -A "--serial0=udpclient:${MP_HOST}:14550 --serial1=udpclient:127.0.0.1:14551 --serial2=tcp:5762" &

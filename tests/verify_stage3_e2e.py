@@ -104,6 +104,17 @@ def test_bridge_http_and_websocket_replay() -> None:
             stl_bytes = await r_stl.read()
             assert len(stl_bytes) == 262884
 
+            r_tl = await client.get("/api/replay_timeline")
+            assert r_tl.status == 200
+            tl_json = await r_tl.json()
+            assert tl_json["ok"] is True
+            assert len(tl_json["frames"]) > 50
+            assert "pos_boot_ms" in tl_json["frames"][0]
+            assert "att_boot_ms" in tl_json["frames"][0]
+
+            r_bad_tile = await client.get("/api/tiles/invalid/1/0/0.png")
+            assert r_bad_tile.status == 400
+
             async with client.ws_connect("/ws") as ws:
                 meta = json.loads(await ws.receive_str())
                 assert meta["type"] == "metadata"

@@ -123,7 +123,7 @@ Atau di Linux/WSL2:
 ./start.sh
 ```
 
-Secara default, simulasi berjalan dalam posisi **stay di awal** (pesawat *idle* dan *disarmed* di titik Home `-7.9770000, 110.5640000`, tanpa mengunggah misi bawaan terlebih dahulu), sehingga Anda bebas merancang misi sendiri:
+Secara default, simulasi berjalan dalam posisi **stay di awal** (pesawat *idle* dan *disarmed* di titik Home `-7.6181431, 112.8460063`, `15 m MSL`, tanpa mengunggah misi bawaan terlebih dahulu), sehingga Anda bebas merancang misi sendiri:
 
 1. **Hubungkan Mission Planner**:
    - Buka aplikasi **Mission Planner**.
@@ -138,7 +138,8 @@ Secara default, simulasi berjalan dalam posisi **stay di awal** (pesawat *idle* 
    - Pastikan badge status di kanan atas berwarna hijau **`CONNECTED`**.
    - Jalur waypoint yang Anda tulis di Mission Planner akan terbaca otomatis dari FC (`Misi FC: X WP`) dan tampil sebagai garis & titik biru.
    - Pada panel **Target Drop (Lat / Lon)** di sisi kanan layar:
-     - Isi **Latitude (deg)** dan **Longitude (deg)** titik sasaran dropping (contoh: `-7.9770000` dan `110.5685000`), serta **Elevasi Tanah Rel. Home (m)** (`0.0` jika datar setinggi Home).
+     - Isi **Latitude (deg)** dan **Longitude (deg)** titik sasaran dropping (contoh: `-7.6181431` dan `112.8505379`), serta **Elevasi Tanah Rel. Home (m)** (`0.0` jika datar setinggi Home).
+     - Peta tanah 3D otomatis menampilkan ubin **OpenStreetMap** (atau opsi **Satelit** / **Grid**) yang tergeoreferensi tepat ke lokasi Home, dengan cache disk otomatis di `logs/tile_cache/`.
      - Klik **Set Target Drop**. Penanda bullseye merah **`TARGET DROP`** akan berpindah ke koordinat tersebut dan parameter `DRP_LAT_HI/LO`, `DRP_LON_HI/LO` langsung terkirim ke `drop_calc.lua` di FC.
 4. **Terbangkan Misi (`AUTO Takeoff`) dari Mission Planner**:
    - Pindah ke tab **Flight Data** $\rightarrow$ subtab **Actions**.
@@ -153,6 +154,7 @@ Secara default, simulasi berjalan dalam posisi **stay di awal** (pesawat *idle* 
 | `.\start.ps1 -WindSpeed 4 -WindDir 0 -Speedup 2` | Angin `4 m/s` dari Utara (`0°`), simulasi `2x` lebih cepat |
 | `.\start.ps1 -UploadMission $true` | Langsung mengunggah misi uji bawaan (`sitl/mission_drop.waypoints`) saat start |
 | `.\start.ps1 -UploadMission $true -ArmAuto` | Mengunggah misi bawaan lalu langsung *Arm* + *AUTO Takeoff* otomatis |
+| `.\start.ps1 -HomeLat -7.9770000 -HomeLon 110.5640000 -HomeAlt 185` | Mengganti titik Home SITL secara custom tanpa mengubah skrip |
 | `.\start.ps1 -SitlOnly` | Menyalakan SITL + Mission Planner saja tanpa Bridge & Web Viewer |
 
 ### 2. Mode REPLAY `.tlog` (Tanpa Menyalakan SITL)

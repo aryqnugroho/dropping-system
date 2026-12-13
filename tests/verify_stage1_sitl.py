@@ -120,7 +120,7 @@ def main() -> int:
         "--speedup",
         "5",
         "--home",
-        "-7.6181431,112.8460063,15.0,90.0",
+        "-7.6181431,112.8460063,15.0,10.0",
         "--defaults",
         "../plane_base.parm,../lela_drop.parm",
         "--serial0",

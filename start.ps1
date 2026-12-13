@@ -18,7 +18,7 @@ param(
     [double]$HomeLat = -7.6181431,
     [double]$HomeLon = 112.8460063,
     [double]$HomeAlt = 15.0,
-    [double]$HomeHeading = 90.0,
+    [double]$HomeHeading = 10.0,
     [switch]$NoWipe,
     [bool]$UploadMission = $false,
     [switch]$ArmAuto

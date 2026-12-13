@@ -3,7 +3,7 @@
     "name": "KRTI LELA Fixed-Wing",
     "modelUrl": "/assets/LELA.stl",
     "unitScale": 0.001,
-    "visualScale": 6.0,
+    "visualScale": 10.0,
     "cgOffsetMm": [310, 20, 0],
     "rotationOffsetDeg": [0, -90, 0],
     "color": "#e2e8f0"
@@ -18,7 +18,7 @@
     "servo_delay_s": 0.15,
     "rho": 1.225,
     "releasePwmThreshold": 1700,
-    "visualScale": 8.0
+    "visualScale": 11.0
   },
   "mission": {
     "targetWpSeq": 5,

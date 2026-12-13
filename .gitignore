@@ -23,3 +23,7 @@ logs/
 viewer/node_modules/
 viewer/dist/
 **/.impeccable/
+
+# Graphify local sidecars & cache (keep GRAPH_REPORT.md, graph.json, graph.html, manifest.json)
+graphify-out/.graphify_*
+graphify-out/cache/

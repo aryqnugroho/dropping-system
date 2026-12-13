@@ -2,52 +2,14 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { degE7ToNED, nedEulerToThreeQuaternion, nedToThree } from "./coords.js";
+import { MapTileManager, clearThreeGroup } from "./mapTiles.js";
+import { MotionEngine } from "./motionEngine.js";
 import { sampleDropTrajectory, simulateDropTrajectory } from "./physics.js";
 
 const DEFAULT_ORIGIN_LAT_E7 = -76181431;
 const DEFAULT_ORIGIN_LON_E7 = 1128460063;
-const LIVE_INTERP_DELAY_MS = 105;
 
-function lonLatToTileXY(lonDeg, latDeg, z) {
-  const n = 1 << z;
-  const x = Math.floor(((lonDeg + 180.0) / 360.0) * n);
-  const clampedLat = Math.max(-85.0511, Math.min(85.0511, latDeg));
-  const latRad = (clampedLat * Math.PI) / 180.0;
-  const y = Math.floor(
-    ((1.0 - Math.log(Math.tan(latRad) + 1.0 / Math.cos(latRad)) / Math.PI) / 2.0) * n
-  );
-  return {
-    x: Math.max(0, Math.min(n - 1, x)),
-    y: Math.max(0, Math.min(n - 1, y))
-  };
-}
-
-function tileXYToBoundsDeg(tx, ty, z) {
-  const n = 1 << z;
-  const lonWest = (tx / n) * 360.0 - 180.0;
-  const lonEast = ((tx + 1) / n) * 360.0 - 180.0;
-  const nNorth = Math.PI - (2.0 * Math.PI * ty) / n;
-  const nSouth = Math.PI - (2.0 * Math.PI * (ty + 1)) / n;
-  const latNorth = (180.0 / Math.PI) * Math.atan(Math.sinh(nNorth));
-  const latSouth = (180.0 / Math.PI) * Math.atan(Math.sinh(nSouth));
-  return { latNorth, latSouth, lonWest, lonEast };
-}
-
-function evalHermitePos(p0, v0, p1, v1, dtSec, u, out) {
-  const u2 = u * u;
-  const u3 = u2 * u;
-  const h00 = 2 * u3 - 3 * u2 + 1;
-  const h10 = u3 - 2 * u2 + u;
-  const h01 = -2 * u3 + 3 * u2;
-  const h11 = u3 - u2;
-  return out.set(
-    h00 * p0.x + h10 * (v0.x * dtSec) + h01 * p1.x + h11 * (v1.x * dtSec),
-    h00 * p0.y + h10 * (v0.y * dtSec) + h01 * p1.y + h11 * (v1.y * dtSec),
-    h00 * p0.z + h10 * (v0.z * dtSec) + h01 * p1.z + h11 * (v1.z * dtSec)
-  );
-}
-
-function makeRingMesh(innerR, outerR, color, opacity = 0.85) {
+function makeRingMesh(innerR, outerR, color, opacity = 0.85, renderOrder = 25) {
   const geo = new THREE.RingGeometry(innerR, outerR, 48);
   geo.rotateX(-Math.PI / 2);
   const mat = new THREE.MeshBasicMaterial({
@@ -56,7 +18,9 @@ function makeRingMesh(innerR, outerR, color, opacity = 0.85) {
     opacity,
     side: THREE.DoubleSide
   });
-  return new THREE.Mesh(geo, mat);
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.renderOrder = renderOrder;
+  return mesh;
 }
 
 function makeTextSprite(text, color = "#eceef2", scale = 14) {
@@ -87,6 +51,7 @@ function makeTextSprite(text, color = "#eceef2", scale = 14) {
   });
   const sprite = new THREE.Sprite(mat);
   sprite.scale.set(scale * 2.1, scale * 0.66, 1);
+  sprite.renderOrder = 30;
   return sprite;
 }
 
@@ -96,12 +61,9 @@ export class DropScene3D {
     this.config = config;
     this.originLatE7 = DEFAULT_ORIGIN_LAT_E7;
     this.originLonE7 = DEFAULT_ORIGIN_LON_E7;
-    this.mapOriginLatE7 = null;
-    this.mapOriginLonE7 = null;
-    this.mapLayer = "osm";
-    this._mapBuildGen = 0;
 
     this.targetNed = null;
+    this.targetAltRelHomeM = 0.0;
     this.lastTargetData = null;
     this.lastMissionData = null;
     this.trueScale = false;
@@ -110,70 +72,62 @@ export class DropScene3D {
     this.playbackMode = "live";
     this.replayPlaying = true;
     this.replaySpeed = 1.0;
-    this.liveSimRate = 1.0;
-
-    // LIVE timestamped ring buffers for Hermite + SLERP
-    this.posBuf = [];
-    this.attBuf = [];
-    this.maxRingSamples = 64;
-    this.lastPosBootMs = -1;
-    this.lastAttBootMs = -1;
-    this.lastRawSig = "";
-    this.lastAttSig = "";
-    this.liveClockMs = null;
-    this.lastPosClockWallMs = 0;
-    this.lastPosClockBootMs = 0;
-
-    // Local REPLAY timeline (UAV Log Viewer style)
-    this.replayFrames = [];
     this.replayDurationS = 0;
     this.replayLastEmittedIdx = -1;
     this.replayLastHudEmitMs = 0;
     this.onReplayFrame = null;
 
+    this.motion = new MotionEngine({ maxRingSamples: 64 });
+
     this.maxTrailPoints = 3000;
     this.trailCount = 0;
     this.dropEvent = null;
     this.lastServo8 = 1100;
+    this._lastIsReleasedNow = false;
+    this._releaseAwaitingReset = false;
     this.lastFrameT = 0;
     this.renderSimTimeS = 0;
     this.hasTelemetry = false;
     this._lastFrameSpeed = 0;
     this._lastFrameVd = 0;
 
-    // Pre-allocated vectors/quaternions (zero per-frame GC)
     this.renderPos = new THREE.Vector3();
     this.prevRenderPos = new THREE.Vector3();
     this.renderQuat = new THREE.Quaternion();
     this._frameDelta = new THREE.Vector3();
-    this._chaseOffset = new THREE.Vector3(0, 12, 34);
+    this._chaseOffset = new THREE.Vector3(0, 18, 52);
     this._chaseDesired = new THREE.Vector3();
     this._windDir = new THREE.Vector3(1, 0, 0);
-    this._tmpAcNed = { n: 0, e: 0, d: 0 };
 
     this._lastAnimMs = 0;
+    this._lastLodCheckMs = 0;
     this._fpsEma = 0;
     this._lastPerfEmitMs = 0;
     this.onPerfStats = null;
 
     this._initScene();
+    this.mapManager = new MapTileManager(this.scene, this.renderer, {
+      originLatE7: this.originLatE7,
+      originLonE7: this.originLonE7,
+      layer: "satellite"
+    });
     this._initEnvironment();
     this._initDynamicMarkers();
     this._loadAircraftModel();
-    this._rebuildGroundMap();
+    this.mapManager.rebuild(true, this.camera, this.controls.target);
     this._setupResizeObserver();
     this._rafId = requestAnimationFrame((t) => this._animate(t));
   }
 
   _initScene() {
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color("#111316");
-    this.scene.fog = new THREE.FogExp2("#111316", 0.00024);
+    this.scene.background = new THREE.Color("#0c1a2a");
+    this.scene.fog = null;
 
     const w = this.container.clientWidth || 1280;
     const h = this.container.clientHeight || 720;
-    this.camera = new THREE.PerspectiveCamera(50, w / h, 0.5, 8000);
-    this.camera.position.set(160, 190, 260);
+    this.camera = new THREE.PerspectiveCamera(50, w / h, 0.5, 80000);
+    this.camera.position.set(170, 150, 210);
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -191,7 +145,9 @@ export class DropScene3D {
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.09;
     this.controls.maxPolarAngle = Math.PI * 0.495;
-    this.controls.target.set(120, 10, 0);
+    this.controls.minDistance = 12;
+    this.controls.maxDistance = 5500000;
+    this.controls.target.set(15, 12, -140);
 
     window.addEventListener("resize", () => this.resize());
   }
@@ -211,18 +167,6 @@ export class DropScene3D {
     this.renderer.setSize(w, h);
   }
 
-  _clearGroup(group) {
-    while (group.children.length > 0) {
-      const child = group.children[0];
-      group.remove(child);
-      if (child.geometry) child.geometry.dispose();
-      if (child.material) {
-        if (child.material.map) child.material.map.dispose();
-        child.material.dispose();
-      }
-    }
-  }
-
   _initEnvironment() {
     const hemi = new THREE.HemisphereLight("#dbeafe", "#1c1f24", 1.25);
     this.scene.add(hemi);
@@ -235,39 +179,14 @@ export class DropScene3D {
     rim.position.set(-280, 180, 320);
     this.scene.add(rim);
 
-    const groundGeo = new THREE.PlaneGeometry(7000, 7000);
-    groundGeo.rotateX(-Math.PI / 2);
-    const groundMat = new THREE.MeshStandardMaterial({
-      color: "#16191f",
-      roughness: 0.96,
-      metalness: 0.04
-    });
-    this.baseGround = new THREE.Mesh(groundGeo, groundMat);
-    this.baseGround.position.set(200, -0.25, 0);
-    this.scene.add(this.baseGround);
-
-    this.mapGroup = new THREE.Group();
-    this.scene.add(this.mapGroup);
-
-    this.gridHelper = new THREE.GridHelper(2400, 48, "#2f81f7", "#383e4a");
-    this.gridHelper.position.set(200, 0.03, 0);
-    if (Array.isArray(this.gridHelper.material)) {
-      this.gridHelper.material.forEach((m) => {
-        m.transparent = true;
-        m.opacity = 0.22;
-      });
-    } else {
-      this.gridHelper.material.transparent = true;
-      this.gridHelper.material.opacity = 0.22;
-    }
-    this.scene.add(this.gridHelper);
-
-    const northLbl = makeTextSprite("N (Utara)", "#cbd5e1", 13);
-    northLbl.position.set(200, 12, -950);
+    const northLbl = makeTextSprite("N (Utara)", "#cbd5e1", 16);
+    northLbl.position.set(0, 16, -1500);
+    northLbl.renderOrder = 26;
     this.scene.add(northLbl);
 
-    const eastLbl = makeTextSprite("E (Timur)", "#cbd5e1", 13);
-    eastLbl.position.set(1150, 12, 0);
+    const eastLbl = makeTextSprite("E (Timur)", "#cbd5e1", 16);
+    eastLbl.position.set(1500, 16, 0);
+    eastLbl.renderOrder = 26;
     this.scene.add(eastLbl);
 
     this.missionGroup = new THREE.Group();
@@ -278,124 +197,19 @@ export class DropScene3D {
   }
 
   setMapLayer(layer) {
-    if (!["osm", "satellite", "grid"].includes(layer)) return;
-    if (this.mapLayer === layer) return;
-    this.mapLayer = layer;
-    this._rebuildGroundMap(true);
+    if (!this.mapManager.setLayer(layer, this.camera, this.controls.target)) return;
+    if (this.lastMissionData) {
+      this.setMission(this.lastMissionData);
+    }
   }
 
   setOrigin(latE7, lonE7) {
     if (!latE7 && !lonE7) return;
-    const moved =
-      Math.abs(latE7 - this.originLatE7) > 500 ||
-      Math.abs(lonE7 - this.originLonE7) > 500;
     this.originLatE7 = latE7;
     this.originLonE7 = lonE7;
-    if (moved || this.mapOriginLatE7 === null) {
-      this._rebuildGroundMap(true);
+    if (this.mapManager.setOrigin(latE7, lonE7, this.camera, this.controls.target)) {
       if (this.lastTargetData) {
         this.setTarget(this.lastTargetData);
-      }
-    }
-  }
-
-  _rebuildGroundMap(force = false) {
-    if (
-      !force &&
-      this.mapOriginLatE7 === this.originLatE7 &&
-      this.mapOriginLonE7 === this.originLonE7
-    ) {
-      return;
-    }
-    this.mapOriginLatE7 = this.originLatE7;
-    this.mapOriginLonE7 = this.originLonE7;
-    this._mapBuildGen++;
-    const gen = this._mapBuildGen;
-    this._clearGroup(this.mapGroup);
-
-    const isGrid = this.mapLayer === "grid";
-    const gridMats = Array.isArray(this.gridHelper.material)
-      ? this.gridHelper.material
-      : [this.gridHelper.material];
-    for (const m of gridMats) {
-      m.opacity = isGrid ? 0.85 : 0.18;
-    }
-    if (isGrid) return;
-
-    const originLatDeg = this.originLatE7 * 1e-7;
-    const originLonDeg = this.originLonE7 * 1e-7;
-    const texLoader = new THREE.TextureLoader();
-    const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy() || 1);
-    const tint = this.mapLayer === "osm" ? "#cbd5e1" : "#e2e8f0";
-
-    const rings = [
-      { z: 15, radius: 2, y: -0.10 }, // ~6 km context
-      { z: 17, radius: 2, y: -0.02 }  // ~1.5 km high-res drop zone
-    ];
-
-    for (const ring of rings) {
-      const centerTile = lonLatToTileXY(originLonDeg, originLatDeg, ring.z);
-      const maxIdx = 1 << ring.z;
-      for (let dx = -ring.radius; dx <= ring.radius; dx++) {
-        for (let dy = -ring.radius; dy <= ring.radius; dy++) {
-          const tx = centerTile.x + dx;
-          const ty = centerTile.y + dy;
-          if (tx < 0 || tx >= maxIdx || ty < 0 || ty >= maxIdx) continue;
-
-          const b = tileXYToBoundsDeg(tx, ty, ring.z);
-          const nw = degE7ToNED(
-            Math.round(b.latNorth * 1e7),
-            Math.round(b.lonWest * 1e7),
-            0,
-            this.originLatE7,
-            this.originLonE7
-          );
-          const se = degE7ToNED(
-            Math.round(b.latSouth * 1e7),
-            Math.round(b.lonEast * 1e7),
-            0,
-            this.originLatE7,
-            this.originLonE7
-          );
-          const widthX = Math.max(1, se.e - nw.e);
-          const depthZ = Math.max(1, nw.n - se.n);
-          const centerX = 0.5 * (nw.e + se.e);
-          const centerZ = -0.5 * (nw.n + se.n);
-
-          const geo = new THREE.PlaneGeometry(widthX, depthZ);
-          geo.rotateX(-Math.PI / 2);
-          const mat = new THREE.MeshBasicMaterial({
-            color: "#1b1f27",
-            polygonOffset: true,
-            polygonOffsetFactor: ring.z === 17 ? -1 : 1,
-            polygonOffsetUnits: 1
-          });
-          const tileMesh = new THREE.Mesh(geo, mat);
-          tileMesh.position.set(centerX, ring.y, centerZ);
-          this.mapGroup.add(tileMesh);
-
-          const url = `/api/tiles/${this.mapLayer}/${ring.z}/${tx}/${ty}.png`;
-          texLoader.load(
-            url,
-            (tex) => {
-              if (gen !== this._mapBuildGen) {
-                tex.dispose();
-                return;
-              }
-              tex.colorSpace = THREE.SRGBColorSpace;
-              tex.anisotropy = maxAniso;
-              tex.minFilter = THREE.LinearMipmapLinearFilter;
-              tex.magFilter = THREE.LinearFilter;
-              mat.map = tex;
-              mat.color.set(tint);
-              mat.needsUpdate = true;
-            },
-            undefined,
-            () => {
-              // Offline fallback: retain matte ground tile cleanly without throwing
-            }
-          );
-        }
       }
     }
   }
@@ -404,23 +218,27 @@ export class DropScene3D {
     this.aircraftGroup = new THREE.Group();
     this.aircraftVisualGroup = new THREE.Group();
     this.aircraftGroup.add(this.aircraftVisualGroup);
+    this.aircraftGroup.position.set(0, 0.4, 0);
+    nedEulerToThreeQuaternion(0, 0, THREE.MathUtils.degToRad(10.0), this.aircraftGroup.quaternion);
+    this.aircraftGroup.renderOrder = 36;
     this.scene.add(this.aircraftGroup);
 
     this.groundShadowGroup = new THREE.Group();
     const shadowDisc = new THREE.Mesh(
-      new THREE.CircleGeometry(2.2, 24),
+      new THREE.CircleGeometry(3.2, 24),
       new THREE.MeshBasicMaterial({
         color: "#090b0d",
         transparent: true,
-        opacity: 0.55,
+        opacity: 0.65,
         depthWrite: false
       })
     );
     shadowDisc.rotation.x = -Math.PI / 2;
-    const shadowRing = makeRingMesh(2.25, 2.55, "#2f81f7", 0.45);
+    shadowDisc.renderOrder = 25;
+    const shadowRing = makeRingMesh(3.25, 3.85, "#eceef2", 0.72, 25);
     this.groundShadowGroup.add(shadowDisc, shadowRing);
     this.groundShadowGroup.position.set(0, 0.08, 0);
-    this.groundShadowGroup.visible = false;
+    this.groundShadowGroup.visible = true;
     this.scene.add(this.groundShadowGroup);
 
     this.stemPositions = new Float32Array(6);
@@ -430,9 +248,10 @@ export class DropScene3D {
     stemGeo.setAttribute("position", this.stemAttr);
     this.aircraftStem = new THREE.Line(
       stemGeo,
-      new THREE.LineBasicMaterial({ color: "#475569", transparent: true, opacity: 0.6 })
+      new THREE.LineBasicMaterial({ color: "#e2e8f0", transparent: true, opacity: 0.82 })
     );
     this.aircraftStem.frustumCulled = false;
+    this.aircraftStem.renderOrder = 30;
     this.aircraftStem.visible = false;
     this.scene.add(this.aircraftStem);
 
@@ -447,16 +266,19 @@ export class DropScene3D {
       new THREE.LineBasicMaterial({ color: "#2f81f7", transparent: true, opacity: 0.95 })
     );
     this.trailLine.frustumCulled = false;
+    this.trailLine.renderOrder = 29;
     this.scene.add(this.trailLine);
 
     this.windArrow = new THREE.ArrowHelper(
       new THREE.Vector3(1, 0, 0),
       new THREE.Vector3(0, 70, 0),
-      15,
-      0x7dd3fc,
-      3.8,
-      2.0
+      18,
+      0x38bdf8,
+      4.2,
+      2.4
     );
+    this.windArrow.line.renderOrder = 38;
+    this.windArrow.cone.renderOrder = 38;
     this.windArrow.visible = false;
     this.scene.add(this.windArrow);
 
@@ -470,6 +292,7 @@ export class DropScene3D {
         roughness: 0.3
       })
     );
+    relMesh.renderOrder = 31;
     this.releaseGroup.add(relMesh);
     const relPoleGeo = new THREE.BufferGeometry().setFromPoints([
       new THREE.Vector3(0, 0, 0),
@@ -479,11 +302,12 @@ export class DropScene3D {
       relPoleGeo,
       new THREE.LineBasicMaterial({ color: "#98a0ad", transparent: true, opacity: 0.6 })
     );
+    this.releasePole.renderOrder = 31;
     this.releaseGroup.add(this.releasePole);
     this.releaseGroup.visible = false;
     this.scene.add(this.releaseGroup);
 
-    this.predImpactRing = makeRingMesh(1.2, 2.2, "#d29922", 0.95);
+    this.predImpactRing = makeRingMesh(1.2, 2.2, "#d29922", 0.95, 28);
     this.predImpactRing.position.y = 0.18;
     this.predImpactRing.visible = false;
     this.scene.add(this.predImpactRing);
@@ -497,8 +321,9 @@ export class DropScene3D {
       roughness: 0.38
     });
     this.payloadMesh = new THREE.Mesh(boxGeo, boxMat);
-    const ps = p.visualScale || 8.0;
+    const ps = p.visualScale || 11.0;
     this.payloadMesh.scale.setScalar(ps);
+    this.payloadMesh.renderOrder = 34;
     this.payloadMesh.visible = false;
     this.scene.add(this.payloadMesh);
 
@@ -514,6 +339,7 @@ export class DropScene3D {
       new THREE.LineBasicMaterial({ color: "#e5a00d", transparent: true, opacity: 0.95 })
     );
     this.dropArcLine.frustumCulled = false;
+    this.dropArcLine.renderOrder = 32;
     this.dropArcLine.visible = false;
     this.scene.add(this.dropArcLine);
 
@@ -527,8 +353,9 @@ export class DropScene3D {
       })
     );
     impPin.position.y = 2.2;
+    impPin.renderOrder = 33;
     this.simImpactGroup.add(impPin);
-    this.simImpactGroup.add(makeRingMesh(1.4, 2.4, "#f0b429", 0.95));
+    this.simImpactGroup.add(makeRingMesh(1.4, 2.4, "#f0b429", 0.95, 33));
     this.simImpactGroup.position.y = 0.08;
     this.simImpactGroup.visible = false;
     this.scene.add(this.simImpactGroup);
@@ -543,6 +370,7 @@ export class DropScene3D {
       new THREE.LineBasicMaterial({ color: "#e5534b" })
     );
     this.missLine.frustumCulled = false;
+    this.missLine.renderOrder = 33;
     this.missLine.visible = false;
     this.scene.add(this.missLine);
   }
@@ -555,17 +383,26 @@ export class DropScene3D {
       (geometry) => {
         geometry.computeVertexNormals();
         const mat = new THREE.MeshStandardMaterial({
-          color: "#e6e9ef",
-          metalness: 0.2,
-          roughness: 0.42
+          color: "#f8fafc",
+          emissive: "#334155",
+          emissiveIntensity: 0.35,
+          metalness: 0.12,
+          roughness: 0.32
         });
         const mesh = new THREE.Mesh(geometry, mat);
+        mesh.renderOrder = 36;
+        const outline = new THREE.LineSegments(
+          new THREE.EdgesGeometry(geometry, 28),
+          new THREE.LineBasicMaterial({ color: "#0f172a", transparent: true, opacity: 0.5 })
+        );
+        outline.renderOrder = 37;
 
         const [cx, cy, cz] = ac.cgOffsetMm || [0, 0, 0];
         geometry.translate(-cx, -cy, -cz);
+        outline.geometry.translate(-cx, -cy, -cz);
 
         const pivot = new THREE.Group();
-        pivot.add(mesh);
+        pivot.add(mesh, outline);
         const [rx, ry, rz] = ac.rotationOffsetDeg || [0, -90, 0];
         pivot.rotation.set(
           THREE.MathUtils.degToRad(rx),
@@ -575,17 +412,28 @@ export class DropScene3D {
         pivot.scale.setScalar(ac.unitScale || 0.001);
 
         const navL = new THREE.Mesh(
-          new THREE.SphereGeometry(0.055, 10, 10),
-          new THREE.MeshBasicMaterial({ color: "#e5534b" })
+          new THREE.SphereGeometry(0.08, 10, 10),
+          new THREE.MeshBasicMaterial({ color: "#ef4444" })
         );
         navL.position.set(-1.01, 0.02, 0.05);
+        navL.renderOrder = 37;
         const navR = new THREE.Mesh(
-          new THREE.SphereGeometry(0.055, 10, 10),
-          new THREE.MeshBasicMaterial({ color: "#2ea043" })
+          new THREE.SphereGeometry(0.08, 10, 10),
+          new THREE.MeshBasicMaterial({ color: "#22c55e" })
         );
         navR.position.set(1.01, 0.02, 0.05);
+        navR.renderOrder = 37;
 
-        this.aircraftVisualGroup.add(pivot, navL, navR);
+        const noseAxis = new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints([
+            new THREE.Vector3(0, 0.02, -0.55),
+            new THREE.Vector3(0, 0.02, -2.6)
+          ]),
+          new THREE.LineBasicMaterial({ color: "#38bdf8", transparent: true, opacity: 0.9 })
+        );
+        noseAxis.renderOrder = 37;
+
+        this.aircraftVisualGroup.add(pivot, navL, navR, noseAxis);
         this.applyVisualScale();
       },
       undefined,
@@ -596,6 +444,7 @@ export class DropScene3D {
           new THREE.MeshStandardMaterial({ color: "#2f81f7" })
         );
         fallback.rotation.x = -Math.PI / 2;
+        fallback.renderOrder = 36;
         this.aircraftVisualGroup.add(fallback);
         this.applyVisualScale();
       }
@@ -638,7 +487,7 @@ export class DropScene3D {
   }
 
   setReplayTime(timeS, { snap = true } = {}) {
-    if (!this.replayFrames.length) return;
+    if (!this.motion.replayFrames.length) return;
     const clamped = Math.max(0, Math.min(this.replayDurationS, Number(timeS) || 0));
     const wentBack = clamped < this.renderSimTimeS - 0.1;
     this.renderSimTimeS = clamped;
@@ -650,7 +499,7 @@ export class DropScene3D {
 
   _rebuildReplayTrailToTime(timeS) {
     this.trailCount = 0;
-    const frames = this.replayFrames;
+    const frames = this.motion.replayFrames;
     for (let i = 0; i < frames.length; i++) {
       if (frames[i].t_rel_s > timeS) break;
       this._appendTrailPoint(frames[i]._pos);
@@ -662,7 +511,7 @@ export class DropScene3D {
 
   setReplayTimeline(tlData) {
     this.resetFlightVisuals();
-    this.replayFrames = [];
+    this.motion.setReplayTimeline([], 0);
     this.replayDurationS = 0;
     this.replayLastEmittedIdx = -1;
 
@@ -693,8 +542,11 @@ export class DropScene3D {
       });
     }
 
-    this.replayFrames = prepared;
-    this.replayDurationS = Number(tlData.duration_s || (prepared.length ? prepared[prepared.length - 1].t_rel_s : 0));
+    const duration = Number(
+      tlData.duration_s || (prepared.length ? prepared[prepared.length - 1].t_rel_s : 0)
+    );
+    this.motion.setReplayTimeline(prepared, duration);
+    this.replayDurationS = duration;
     this.playbackMode = "replay";
     this.replayPlaying = true;
     this.renderSimTimeS = 0;
@@ -719,8 +571,8 @@ export class DropScene3D {
   }
 
   applyVisualScale() {
-    const acScale = this.trueScale ? 1.0 : (this.config.aircraft.visualScale || 6.0);
-    const pScale = this.trueScale ? 1.0 : (this.config.payload.visualScale || 8.0);
+    const acScale = this.trueScale ? 1.0 : (this.config.aircraft.visualScale || 10.0);
+    const pScale = this.trueScale ? 1.0 : (this.config.payload.visualScale || 11.0);
     this.aircraftVisualGroup.scale.setScalar(acScale);
     this.payloadMesh.scale.setScalar(pScale);
   }
@@ -729,9 +581,9 @@ export class DropScene3D {
     this.cameraMode = mode;
     this.controls.enableDamping = mode !== "chase";
     if (mode === "target" && this.targetNed) {
-      const tp = nedToThree(this.targetNed.n, this.targetNed.e, 0);
+      const tp = nedToThree(this.targetNed.n, this.targetNed.e, -this.targetAltRelHomeM);
       this.controls.target.copy(tp);
-      this.camera.position.set(tp.x - 55, 42, tp.z + 55);
+      this.camera.position.set(tp.x - 55, tp.y + 42, tp.z + 55);
     } else if (mode === "top") {
       const tp = this.targetNed
         ? nedToThree(this.targetNed.n, this.targetNed.e, 0)
@@ -739,7 +591,7 @@ export class DropScene3D {
       this.controls.target.set(tp.x * 0.6, 0, tp.z * 0.6);
       this.camera.position.set(tp.x * 0.6, 550, tp.z * 0.6 + 10);
     } else if (mode === "follow" && this.hasTelemetry) {
-      if (this.controls.target.distanceTo(this.renderPos) > 140) {
+      if (this.controls.target.distanceTo(this.renderPos) > 160) {
         this.focusAircraft();
       } else {
         const offset = this.camera.position.clone().sub(this.controls.target);
@@ -749,45 +601,58 @@ export class DropScene3D {
     } else if (mode === "orbit" && this.hasTelemetry) {
       this.focusAircraft();
     }
+    this.mapManager.updateLOD(this.camera, this.controls.target, true);
   }
 
   focusAircraft() {
     if (this.hasTelemetry) {
       this.controls.target.copy(this.renderPos);
       this.camera.position.set(
-        this.renderPos.x - 42,
-        Math.max(24, this.renderPos.y + 28),
-        this.renderPos.z + 50
+        this.renderPos.x - 55,
+        Math.max(30, this.renderPos.y + 38),
+        this.renderPos.z + 75
       );
     } else if (this.targetNed) {
       const tp = nedToThree(this.targetNed.n, this.targetNed.e, 0);
       this.controls.target.set(tp.x * 0.5, 10, tp.z * 0.5);
-      this.camera.position.set(tp.x * 0.5 + 120, 180, tp.z * 0.5 + 240);
+      this.camera.position.set(tp.x * 0.5 + 140, 180, tp.z * 0.5 + 240);
+    } else {
+      this.controls.target.set(15, 12, -140);
+      this.camera.position.set(170, 150, 210);
     }
+    this.mapManager.updateLOD(this.camera, this.controls.target, true);
   }
 
   setMission(missionData) {
     if (!missionData) return;
     this.lastMissionData = missionData;
-    this._clearGroup(this.missionGroup);
+    clearThreeGroup(this.missionGroup);
 
     const home = missionData.home || (missionData.waypoints && missionData.waypoints[0]);
     if (home && (home.lat_e7 !== 0 || home.lon_e7 !== 0)) {
-      if (this.playbackMode !== "replay" || this.replayFrames.length === 0) {
+      if (this.playbackMode !== "replay" || this.motion.replayFrames.length === 0) {
         this.setOrigin(home.lat_e7, home.lon_e7);
       }
     }
 
-    const rwy = new THREE.Mesh(
-      new THREE.PlaneGeometry(75, 10),
-      new THREE.MeshStandardMaterial({ color: "#272b33", roughness: 0.92 })
-    );
-    rwy.rotation.x = -Math.PI / 2;
-    rwy.position.set(25, 0.04, 0);
-    this.missionGroup.add(rwy);
+    if (this.mapManager.layer === "grid") {
+      const rwy = new THREE.Mesh(
+        new THREE.PlaneGeometry(12, 85),
+        new THREE.MeshStandardMaterial({ color: "#272b33", roughness: 0.92 })
+      );
+      rwy.rotation.x = -Math.PI / 2;
+      rwy.rotation.z = -THREE.MathUtils.degToRad(10.0);
+      rwy.position.set(4, 0.04, -22);
+      rwy.renderOrder = 24;
+      this.missionGroup.add(rwy);
+    } else {
+      const homeRing = makeRingMesh(3.2, 4.0, "#38bdf8", 0.78, 26);
+      homeRing.position.set(0, 0.1, 0);
+      this.missionGroup.add(homeRing);
+    }
 
-    const homeLbl = makeTextSprite("HOME", "#cbd5e1", 8);
-    homeLbl.position.set(0, 9, 0);
+    const homeLbl = makeTextSprite("HOME", "#cbd5e1", 9);
+    homeLbl.position.set(0, 14, 0);
     this.missionGroup.add(homeLbl);
 
     const wps = missionData.waypoints || [];
@@ -795,7 +660,7 @@ export class DropScene3D {
     for (const wp of wps) {
       if (wp.seq === 0 || (wp.lat_e7 === 0 && wp.lon_e7 === 0)) continue;
       const ned = degE7ToNED(wp.lat_e7, wp.lon_e7, wp.alt_m, this.originLatE7, this.originLonE7);
-      if (Math.hypot(ned.n, ned.e) > 15000) continue; // Skip mismatched region waypoints in replay
+      if (Math.hypot(ned.n, ned.e) > 25000) continue;
       const pos = nedToThree(ned.n, ned.e, ned.d);
       wpPts.push(pos);
 
@@ -804,6 +669,7 @@ export class DropScene3D {
         new THREE.MeshBasicMaterial({ color: "#94a3b8" })
       );
       wpPin.position.copy(pos);
+      wpPin.renderOrder = 27;
       this.missionGroup.add(wpPin);
 
       const lbl = makeTextSprite(`WP${wp.seq}`, "#cbd5e1", 6.8);
@@ -814,21 +680,24 @@ export class DropScene3D {
     if (wpPts.length > 1) {
       const mLine = new THREE.Line(
         new THREE.BufferGeometry().setFromPoints(wpPts),
-        new THREE.LineBasicMaterial({ color: "#4b5563", transparent: true, opacity: 0.8 })
+        new THREE.LineBasicMaterial({ color: "#94a3b8", transparent: true, opacity: 0.72 })
       );
+      mLine.renderOrder = 26;
       this.missionGroup.add(mLine);
     }
   }
 
   setTarget(targetData) {
     this.lastTargetData = targetData;
-    this._clearGroup(this.targetGroup);
+    clearThreeGroup(this.targetGroup);
     if (!targetData || (targetData.lat_e7 === 0 && targetData.lon_e7 === 0)) {
       this.targetNed = null;
+      this.targetAltRelHomeM = 0.0;
       return;
     }
 
     const altRel = Number(targetData.alt_rel_home_m || 0);
+    this.targetAltRelHomeM = altRel;
     const ned = degE7ToNED(
       targetData.lat_e7,
       targetData.lon_e7,
@@ -840,18 +709,19 @@ export class DropScene3D {
     const gPos = nedToThree(ned.n, ned.e, ned.d);
     this.targetGroup.position.set(gPos.x, Math.max(0.12, gPos.y), gPos.z);
 
-    this.targetGroup.add(makeRingMesh(0.0, 1.0, "#e5534b", 0.95));
-    this.targetGroup.add(makeRingMesh(2.8, 3.3, "#e5534b", 0.72));
-    this.targetGroup.add(makeRingMesh(4.8, 5.2, "#a14646", 0.6));
-    this.targetGroup.add(makeRingMesh(9.7, 10.1, "#4b5563", 0.5));
+    this.targetGroup.add(makeRingMesh(0.0, 1.1, "#e5534b", 0.95, 27));
+    this.targetGroup.add(makeRingMesh(2.8, 3.4, "#e5534b", 0.78, 27));
+    this.targetGroup.add(makeRingMesh(4.8, 5.3, "#a14646", 0.65, 27));
+    this.targetGroup.add(makeRingMesh(9.7, 10.2, "#94a3b8", 0.55, 27));
 
     const tgtPole = new THREE.Line(
       new THREE.BufferGeometry().setFromPoints([
         new THREE.Vector3(0, 0, 0),
         new THREE.Vector3(0, 62, 0)
       ]),
-      new THREE.LineBasicMaterial({ color: "#e5534b", transparent: true, opacity: 0.85 })
+      new THREE.LineBasicMaterial({ color: "#e5534b", transparent: true, opacity: 0.88 })
     );
+    tgtPole.renderOrder = 28;
     this.targetGroup.add(tgtPole);
 
     const tgtLbl = makeTextSprite("TARGET DROP", "#fca5a5", 9.5);
@@ -862,7 +732,7 @@ export class DropScene3D {
   setReplayReleaseEvents(events) {
     if (!Array.isArray(events) || events.length === 0) return;
     const ev = events[0];
-    if (!ev || ev.lat_e7 === 0 || ev.alt_agl_m <= 2.0) return;
+    if (!ev || ev.lat_e7 === 0 || ev.alt_agl_m <= 30.0) return;
     const acNed = degE7ToNED(
       ev.lat_e7,
       ev.lon_e7,
@@ -870,22 +740,45 @@ export class DropScene3D {
       this.originLatE7,
       this.originLonE7
     );
-    this._triggerDropFromFrame(ev, acNed);
+    this._triggerDropFromFrame(ev, acNed, { useInterpolatedPos: false });
   }
 
-  _triggerDropFromFrame(frame, acNed) {
+  _triggerDropFromFrame(frame, acNed, { useInterpolatedPos = false } = {}) {
+    let n0 = acNed.n;
+    let e0 = acNed.e;
+    let hAgl0 = frame.alt_agl_m;
+
+    if (useInterpolatedPos && this.hasTelemetry) {
+      const renN = -this.renderPos.z;
+      const renE = this.renderPos.x;
+      if (Math.hypot(renN - n0, renE - e0) > 1.5) {
+        n0 = renN;
+        e0 = renE;
+        hAgl0 = this.renderPos.y;
+      }
+    }
+
+    const drp = frame.drop || {};
+    const rho =
+      drp.DRP_RHO > 0.5 && drp.DRP_RHO < 2.0
+        ? drp.DRP_RHO
+        : (this.config.payload.rho || 1.225);
+    const servoDelayS = this.config.payload.servo_delay_s ?? 0.15;
+
     const sim = simulateDropTrajectory({
-      n0: acNed.n,
-      e0: acNed.e,
-      hAgl0: frame.alt_agl_m,
-      vn0: frame.vn,
-      ve0: frame.ve,
-      vd0: frame.vd,
-      wn: frame.wind_n,
-      we: frame.wind_e,
+      n0,
+      e0,
+      hAgl0,
+      vn0: frame.vn || 0,
+      ve0: frame.ve || 0,
+      vd0: frame.vd || 0,
+      wn: frame.wind_n || 0,
+      we: frame.wind_e || 0,
       wd: 0,
       payloadCfg: this.config.payload,
-      rho: this.config.payload.rho || 1.225
+      rho,
+      servoDelayS,
+      groundAltM: this.targetAltRelHomeM
     });
 
     let simMissTotal = null;
@@ -896,8 +789,16 @@ export class DropScene3D {
       const de = sim.impactE - this.targetNed.e;
       if (Math.hypot(dn, de) < 15000) {
         simMissTotal = Math.hypot(dn, de);
-        simMissAlong = de;
-        simMissCross = dn;
+        const vg = Math.hypot(frame.vn || 0, frame.ve || 0);
+        if (vg > 0.5) {
+          const uGn = (frame.vn || 0) / vg;
+          const uGe = (frame.ve || 0) / vg;
+          simMissAlong = dn * uGn + de * uGe;
+          simMissCross = -dn * uGe + de * uGn;
+        } else {
+          simMissAlong = dn;
+          simMissCross = de;
+        }
       }
     }
 
@@ -928,49 +829,52 @@ export class DropScene3D {
     if (this.targetNed) {
       const impX = sim.impactE;
       const impZ = -sim.impactN;
+      const impY = Math.max(0.08, this.targetAltRelHomeM + 0.08);
       const tgtX = this.targetNed.e;
       const tgtZ = -this.targetNed.n;
-      this.simImpactGroup.position.set(impX, 0.08, impZ);
+      const missY = Math.max(0.28, this.targetAltRelHomeM + 0.28);
+      this.simImpactGroup.position.set(impX, impY, impZ);
 
       this.missLinePositions[0] = tgtX;
-      this.missLinePositions[1] = 0.28;
+      this.missLinePositions[1] = missY;
       this.missLinePositions[2] = tgtZ;
       this.missLinePositions[3] = impX;
-      this.missLinePositions[4] = 0.28;
+      this.missLinePositions[4] = missY;
       this.missLinePositions[5] = impZ;
       this.missLineAttr.needsUpdate = true;
     }
   }
 
-  resetFlightVisuals() {
-    this.trailCount = 0;
-    this.trailGeo.setDrawRange(0, 0);
+  resetDropVisuals() {
     this.dropEvent = null;
     this.lastServo8 = 1100;
-    this.lastFrameT = 0;
-    this.renderSimTimeS = 0;
-    this.hasTelemetry = false;
-
-    this.posBuf = [];
-    this.attBuf = [];
-    this.lastPosBootMs = -1;
-    this.lastAttBootMs = -1;
-    this.lastRawSig = "";
-    this.lastAttSig = "";
-    this.liveClockMs = null;
-    this.lastPosClockWallMs = 0;
-    this.lastPosClockBootMs = 0;
-    this.replayLastEmittedIdx = -1;
-
-    this.groundShadowGroup.visible = false;
-    this.aircraftStem.visible = false;
-    this.windArrow.visible = false;
+    this._releaseAwaitingReset = this._lastIsReleasedNow;
     this.payloadMesh.visible = false;
     this.dropArcLine.visible = false;
     this.simImpactGroup.visible = false;
     this.missLine.visible = false;
     this.predImpactRing.visible = false;
     this.releaseGroup.visible = false;
+  }
+
+  resetFlightVisuals() {
+    this.trailCount = 0;
+    this.trailGeo.setDrawRange(0, 0);
+    this.resetDropVisuals();
+    this._releaseAwaitingReset = false;
+    this.lastFrameT = 0;
+    this.renderSimTimeS = 0;
+    this.hasTelemetry = false;
+    this.motion.resetLive();
+    this.replayLastEmittedIdx = -1;
+
+    this.aircraftGroup.position.set(0, 0.4, 0);
+    nedEulerToThreeQuaternion(0, 0, THREE.MathUtils.degToRad(10.0), this.aircraftGroup.quaternion);
+    this.groundShadowGroup.position.set(0, 0.08, 0);
+    this.groundShadowGroup.scale.setScalar(1.0);
+    this.groundShadowGroup.visible = true;
+    this.aircraftStem.visible = false;
+    this.windArrow.visible = false;
   }
 
   updateTelemetry(frame) {
@@ -980,8 +884,7 @@ export class DropScene3D {
     const posBoot = Number(frame.pos_boot_ms || 0);
     const attBoot = Number(frame.att_boot_ms || 0);
 
-    // Detect SITL reset or backward scrub
-    if (posBoot > 0 && this.lastPosBootMs > 0 && posBoot < this.lastPosBootMs - 1000) {
+    if (posBoot > 0 && this.motion.lastPosBootMs > 0 && posBoot < this.motion.lastPosBootMs - 1000) {
       this.resetFlightVisuals();
     }
 
@@ -996,60 +899,21 @@ export class DropScene3D {
       this.originLatE7,
       this.originLonE7
     );
-    this._tmpAcNed = acNed;
 
-    // Push ONLY fresh GLOBAL_POSITION_INT samples (eliminates sawtooth stutter!)
     const rawSig = `${frame.lat_e7}|${frame.lon_e7}|${(frame.alt_agl_m || 0).toFixed(3)}|${(frame.vn || 0).toFixed(3)}|${(frame.ve || 0).toFixed(3)}`;
-    const isFreshPos = posBoot > 0
-      ? posBoot > this.lastPosBootMs
-      : rawSig !== this.lastRawSig;
-
-    if (isFreshPos) {
-      const tMs = posBoot > 0 ? posBoot : frame.t_rel_s * 1000;
-      if (this.lastPosClockWallMs > 0 && posBoot > this.lastPosClockBootMs) {
-        const dtWall = nowMs - this.lastPosClockWallMs;
-        if (dtWall > 4 && dtWall < 800) {
-          const instRate = (posBoot - this.lastPosClockBootMs) / dtWall;
-          this.liveSimRate = THREE.MathUtils.clamp(
-            this.liveSimRate * 0.82 + instRate * 0.18,
-            0.25,
-            8.0
-          );
-        }
-      }
-      this.lastPosBootMs = posBoot;
-      this.lastPosClockBootMs = posBoot;
-      this.lastPosClockWallMs = nowMs;
-      this.lastRawSig = rawSig;
-
-      this.posBuf.push({
-        tMs,
-        pos: nedToThree(acNed.n, acNed.e, acNed.d),
-        vel: nedToThree(frame.vn || 0, frame.ve || 0, frame.vd || 0)
-      });
-      if (this.posBuf.length > this.maxRingSamples) {
-        this.posBuf.shift();
-      }
-    }
-
-    // Push ONLY fresh ATTITUDE samples
     const attSig = `${(frame.roll || 0).toFixed(4)}|${(frame.pitch || 0).toFixed(4)}|${(frame.yaw || 0).toFixed(4)}`;
-    const isFreshAtt = attBoot > 0
-      ? attBoot > this.lastAttBootMs
-      : attSig !== this.lastAttSig;
 
-    if (isFreshAtt) {
-      const tMs = attBoot > 0 ? attBoot : (posBoot > 0 ? posBoot : frame.t_rel_s * 1000);
-      this.lastAttBootMs = attBoot;
-      this.lastAttSig = attSig;
-      this.attBuf.push({
-        tMs,
-        quat: nedEulerToThreeQuaternion(frame.roll || 0, frame.pitch || 0, frame.yaw || 0)
-      });
-      if (this.attBuf.length > this.maxRingSamples) {
-        this.attBuf.shift();
-      }
-    }
+    this.motion.pushLiveSample({
+      posBoot,
+      attBoot,
+      tRelS: frame.t_rel_s,
+      wallMs: nowMs,
+      pos: nedToThree(acNed.n, acNed.e, acNed.d),
+      vel: nedToThree(frame.vn || 0, frame.ve || 0, frame.vd || 0),
+      quat: nedEulerToThreeQuaternion(frame.roll || 0, frame.pitch || 0, frame.yaw || 0),
+      rawSig,
+      attSig
+    });
 
     if (!this.hasTelemetry) {
       nedToThree(acNed.n, acNed.e, acNed.d, this.renderPos);
@@ -1067,13 +931,22 @@ export class DropScene3D {
 
     this._applyAncillaryTelemetry(frame, acNed);
 
-    // Deteksi event pelepasan servo
     const threshold = this.config.payload.releasePwmThreshold || 1700;
     const s8 = frame.servo8_pwm || 1100;
     const drp = frame.drop || {};
     const isReleasedNow = s8 >= threshold || (drp.DRP_STAT ?? 0) >= 3;
-    if (isReleasedNow && !this.dropEvent && frame.alt_agl_m > 2.0) {
-      this._triggerDropFromFrame(frame, acNed);
+    this._lastIsReleasedNow = isReleasedNow;
+    if (!isReleasedNow) {
+      this._releaseAwaitingReset = false;
+    }
+    if (
+      isReleasedNow &&
+      !this.dropEvent &&
+      !this._releaseAwaitingReset &&
+      frame.armed &&
+      frame.alt_agl_m > 30.0
+    ) {
+      this._triggerDropFromFrame(frame, acNed, { useInterpolatedPos: true });
     }
     this.lastServo8 = s8;
 
@@ -1085,7 +958,7 @@ export class DropScene3D {
     if (wSpd > 0.2) {
       nedToThree(frame.wind_n, frame.wind_e, 0, this._windDir).normalize();
       this.windArrow.setDirection(this._windDir);
-      this.windArrow.setLength(Math.min(45, 8 + wSpd * 4.5), 3.8, 2.0);
+      this.windArrow.setLength(Math.min(48, 10 + wSpd * 4.5), 4.2, 2.4);
       this.windArrow.visible = true;
     } else {
       this.windArrow.visible = false;
@@ -1097,13 +970,13 @@ export class DropScene3D {
       const relY = -acNed.d;
       const relZ = -(this.targetNed.n - drp.DRP_OFFN);
       this.releaseGroup.position.set(relX, relY, relZ);
-      this.releasePole.scale.y = Math.max(0.1, relY);
+      this.releasePole.scale.y = Math.max(0.1, relY - this.targetAltRelHomeM);
       this.releaseGroup.visible = true;
 
       if (drp.DRP_IMPN !== undefined && drp.DRP_IMPE !== undefined) {
         this.predImpactRing.position.set(
           this.targetNed.e + drp.DRP_IMPE,
-          0.18,
+          Math.max(0.18, this.targetAltRelHomeM + 0.18),
           -(this.targetNed.n + drp.DRP_IMPN)
         );
         this.predImpactRing.visible = true;
@@ -1111,115 +984,11 @@ export class DropScene3D {
     }
   }
 
-  _sampleLiveMotion(dtSec) {
-    const pLen = this.posBuf.length;
-    if (pLen === 0) return;
-
-    if (pLen === 1) {
-      this.renderPos.copy(this.posBuf[0].pos);
-      if (this.attBuf.length > 0) {
-        this.renderQuat.copy(this.attBuf[0].quat);
-      }
-      return;
-    }
-
-    const newestT = this.posBuf[pLen - 1].tMs;
-    const isMoving = this._lastFrameSpeed > 0.4 || Math.abs(this._lastFrameVd) > 0.3;
-    const desiredT = newestT - LIVE_INTERP_DELAY_MS;
-
-    if (this.liveClockMs === null || Math.abs(desiredT - this.liveClockMs) > 650) {
-      this.liveClockMs = desiredT;
-    } else if (isMoving) {
-      const err = desiredT - this.liveClockMs;
-      const trim = THREE.MathUtils.clamp(err * 0.004, -0.18, 0.18);
-      this.liveClockMs += dtSec * 1000 * this.liveSimRate * (1 + trim);
-    } else {
-      this.liveClockMs += (desiredT - this.liveClockMs) * Math.min(1, dtSec * 8);
-    }
-
-    const tPlay = this.liveClockMs;
-    if (tPlay <= this.posBuf[0].tMs) {
-      this.renderPos.copy(this.posBuf[0].pos);
-    } else if (tPlay >= newestT) {
-      const last = this.posBuf[pLen - 1];
-      const ageSec = Math.min(0.18, (tPlay - newestT) / 1000);
-      const damp = Math.exp(-ageSec / 0.10);
-      this.renderPos.copy(last.pos).addScaledVector(last.vel, ageSec * damp);
-    } else {
-      let i1 = pLen - 1;
-      for (let i = pLen - 1; i >= 1; i--) {
-        if (this.posBuf[i - 1].tMs <= tPlay) {
-          i1 = i;
-          break;
-        }
-      }
-      const s0 = this.posBuf[i1 - 1];
-      const s1 = this.posBuf[i1];
-      const spanMs = s1.tMs - s0.tMs;
-      const u = spanMs > 1 ? Math.max(0, Math.min(1, (tPlay - s0.tMs) / spanMs)) : 1;
-      evalHermitePos(s0.pos, s0.vel, s1.pos, s1.vel, spanMs / 1000, u, this.renderPos);
-    }
-
-    // SLERP attitude at the same live playhead
-    const aLen = this.attBuf.length;
-    if (aLen === 1) {
-      this.renderQuat.copy(this.attBuf[0].quat);
-    } else if (aLen >= 2) {
-      const tAttNew = this.attBuf[aLen - 1].tMs;
-      if (tPlay <= this.attBuf[0].tMs) {
-        this.renderQuat.copy(this.attBuf[0].quat);
-      } else if (tPlay >= tAttNew) {
-        this.renderQuat.copy(this.attBuf[aLen - 1].quat);
-      } else {
-        let j1 = aLen - 1;
-        for (let i = aLen - 1; i >= 1; i--) {
-          if (this.attBuf[i - 1].tMs <= tPlay) {
-            j1 = i;
-            break;
-          }
-        }
-        const a0 = this.attBuf[j1 - 1];
-        const a1 = this.attBuf[j1];
-        const span = a1.tMs - a0.tMs;
-        const u = span > 1 ? Math.max(0, Math.min(1, (tPlay - a0.tMs) / span)) : 1;
-        this.renderQuat.slerpQuaternions(a0.quat, a1.quat, u);
-      }
-    }
-  }
-
   _stepReplayAtTime(timeS, forceEmit = false) {
-    const frames = this.replayFrames;
-    const n = frames.length;
-    if (n === 0) return;
-
-    let lo = 0;
-    let hi = n - 1;
-    while (lo + 1 < hi) {
-      const mid = (lo + hi) >> 1;
-      if (frames[mid].t_rel_s <= timeS) {
-        lo = mid;
-      } else {
-        hi = mid;
-      }
-    }
-    const idx = timeS >= frames[hi].t_rel_s ? hi : lo;
-    const f0 = frames[idx];
-
-    if (idx < n - 1) {
-      const f1 = frames[idx + 1];
-      const dtSpan = f1.t_rel_s - f0.t_rel_s;
-      if (dtSpan > 1e-4) {
-        const u = Math.max(0, Math.min(1, (timeS - f0.t_rel_s) / dtSpan));
-        evalHermitePos(f0._pos, f0._vel, f1._pos, f1._vel, dtSpan, u, this.renderPos);
-        this.renderQuat.slerpQuaternions(f0._quat, f1._quat, u);
-      } else {
-        this.renderPos.copy(f0._pos);
-        this.renderQuat.copy(f0._quat);
-      }
-    } else {
-      this.renderPos.copy(f0._pos);
-      this.renderQuat.copy(f0._quat);
-    }
+    const sample = this.motion.sampleReplayAtTime(timeS, this.renderPos, this.renderQuat);
+    if (!sample) return;
+    const { idx, f0 } = sample;
+    const frames = this.motion.replayFrames;
 
     this.hasTelemetry = true;
     this.groundShadowGroup.visible = true;
@@ -1228,7 +997,6 @@ export class DropScene3D {
     if (idx !== this.replayLastEmittedIdx || forceEmit) {
       this._applyAncillaryTelemetry(f0, f0._ned);
       if (idx > this.replayLastEmittedIdx && this.replayLastEmittedIdx >= 0 && this.onReplayFrame) {
-        // Flush any STATUSTEXT lines between skipped frames
         const collected = [];
         for (let j = this.replayLastEmittedIdx + 1; j <= idx; j++) {
           const st = frames[j].status_texts;
@@ -1277,7 +1045,8 @@ export class DropScene3D {
     const sample = sampleDropTrajectory(this.dropEvent.sim, elapsed);
     if (!sample) return;
 
-    this.payloadMesh.position.set(sample.e, Math.max(0.25, -sample.d), -sample.n);
+    const minY = Math.max(0.25, this.targetAltRelHomeM + 0.25);
+    this.payloadMesh.position.set(sample.e, Math.max(minY, -sample.d), -sample.n);
     if (elapsed < this.dropEvent.sim.tFall) {
       this.payloadMesh.rotation.set(elapsed * 2.1, elapsed * 1.4, elapsed * 0.9);
     } else {
@@ -1304,7 +1073,7 @@ export class DropScene3D {
       this.onPerfStats({ fps: Math.round(this._fpsEma) });
     }
 
-    if (this.playbackMode === "replay" && this.replayFrames.length > 0) {
+    if (this.playbackMode === "replay" && this.motion.replayFrames.length > 0) {
       this.prevRenderPos.copy(this.renderPos);
       if (this.replayPlaying) {
         this.renderSimTimeS = Math.min(
@@ -1320,10 +1089,9 @@ export class DropScene3D {
       this._updateDropVisualsAtTime(this.renderSimTimeS);
     } else if (this.hasTelemetry) {
       this.prevRenderPos.copy(this.renderPos);
-      this._sampleLiveMotion(dt);
-
-      const isLiveMoving = this._lastFrameSpeed > 0.4 || Math.abs(this._lastFrameVd) > 0.3;
-      this.renderSimTimeS += dt * (isLiveMoving ? this.liveSimRate : 0);
+      const isMoving = this._lastFrameSpeed > 0.4 || Math.abs(this._lastFrameVd) > 0.3;
+      this.motion.sampleLive(dt, isMoving, this.renderPos, this.renderQuat);
+      this.renderSimTimeS += dt * (isMoving ? this.motion.liveSimRate : 0);
       this._updateDropVisualsAtTime(this.renderSimTimeS);
     }
 
@@ -1344,7 +1112,7 @@ export class DropScene3D {
       this.stemAttr.needsUpdate = true;
 
       if (this.windArrow.visible) {
-        this.windArrow.position.set(this.renderPos.x, this.renderPos.y + 14, this.renderPos.z);
+        this.windArrow.position.set(this.renderPos.x, this.renderPos.y + 18, this.renderPos.z);
       }
 
       if (this.playbackMode !== "replay" || this.replayPlaying) {
@@ -1368,6 +1136,24 @@ export class DropScene3D {
     }
 
     this.controls.update();
+
+    const camDist = this.camera.position.distanceTo(this.controls.target);
+    const targetNear = Math.max(0.5, Math.min(5000, camDist * 0.002));
+    const targetFar = Math.max(80000, camDist * 25);
+    if (
+      Math.abs(targetNear - this.camera.near) / this.camera.near > 0.15 ||
+      Math.abs(targetFar - this.camera.far) / this.camera.far > 0.15
+    ) {
+      this.camera.near = targetNear;
+      this.camera.far = targetFar;
+      this.camera.updateProjectionMatrix();
+    }
+
+    if (nowMs - this._lastLodCheckMs >= 120) {
+      this._lastLodCheckMs = nowMs;
+      this.mapManager.updateLOD(this.camera, this.controls.target, false);
+    }
+
     this.renderer.render(this.scene, this.camera);
   }
 }

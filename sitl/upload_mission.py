@@ -6,6 +6,7 @@ import argparse
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
+import re
 import sys
 import time
 from typing import List
@@ -29,9 +30,54 @@ class WaypointItem:
     autocontinue: int
 
 
+_DMS_RE = re.compile(
+    r"""^\s*([+-]?\d+(?:[.,]\d+)?)\s*(?:°|deg)\s*(?:(\d+(?:[.,]\d+)?)\s*(?:'|’|′|m))?\s*(?:(\d+(?:[.,]\d+)?)\s*(?:"|”|″|s))?\s*([NSEWnsew])?\s*$"""
+)
+
+
+def _norm_num_str(raw: str) -> str:
+    s = raw.strip().replace("°", "").replace("\u00a0", "").replace(" ", "")
+    # Normalisasi koma desimal lokal Indonesia (contoh "-7,6181431" -> "-7.6181431")
+    if "," in s and "." not in s:
+        s = s.replace(",", ".")
+    elif "," in s and "." in s:
+        # Jika ada pemisah ribuan + desimal, ambil pemisah paling kanan sebagai titik desimal
+        if s.rfind(",") > s.rfind("."):
+            s = s.replace(".", "").replace(",", ".")
+        else:
+            s = s.replace(",", "")
+    return s
+
+
 def deg_str_to_e7(value: str) -> int:
-    """Konversi string derajat desimal ke integer 1e7 tanpa pembulatan float."""
-    scaled = (Decimal(value.strip()) * Decimal("10000000")).quantize(
+    """Konversi string derajat desimal, koma lokal, atau DMS ke integer degE7 tanpa presisi hilang."""
+    raw = str(value).strip()
+    m = _DMS_RE.match(raw)
+    if m and ("'" in raw or "’" in raw or "′" in raw or '"' in raw or "”" in raw or "″" in raw or (m.group(4) is not None)):
+        d = Decimal(_norm_num_str(m.group(1)))
+        mins = Decimal(_norm_num_str(m.group(2))) if m.group(2) else Decimal("0")
+        secs = Decimal(_norm_num_str(m.group(3))) if m.group(3) else Decimal("0")
+        sign = Decimal("-1") if d < 0 else Decimal("1")
+        mag = abs(d) + (mins / Decimal("60")) + (secs / Decimal("3600"))
+        hemi = (m.group(4) or "").upper()
+        if hemi in ("S", "W"):
+            sign = Decimal("-1")
+        elif hemi in ("N", "E"):
+            sign = Decimal("1")
+        deg_dec = sign * mag
+    else:
+        norm = _norm_num_str(raw)
+        hemi = ""
+        if norm and norm[-1].upper() in ("N", "S", "E", "W"):
+            hemi = norm[-1].upper()
+            norm = norm[:-1]
+        deg_dec = Decimal(norm)
+        if hemi in ("S", "W"):
+            deg_dec = -abs(deg_dec)
+        elif hemi in ("N", "E"):
+            deg_dec = abs(deg_dec)
+
+    scaled = (deg_dec * Decimal("10000000")).quantize(
         Decimal("1"), rounding=ROUND_HALF_UP
     )
     return int(scaled)

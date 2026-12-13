@@ -34,6 +34,7 @@ function accelNed(vn, ve, vd, wn, we, wd, kDrag) {
 
 /**
  * Simulasi RK4 mulai dari posisi rilis absolut (n0, e0, hAgl0) dan kecepatan awal (vn0, ve0, vd0).
+ * Mendukung kompensasi `servoDelayS` dan elevasi tanah target `groundAltM`.
  * Mengembalikan { tFall, impactN, impactE, trajectory: [{t, n, e, d}, ...] }.
  */
 export function simulateDropTrajectory({
@@ -49,19 +50,28 @@ export function simulateDropTrajectory({
   payloadCfg,
   rho = 1.225,
   dt = 0.02,
-  maxFallS = 25.0
+  maxFallS = 25.0,
+  servoDelayS = 0,
+  groundAltM = 0
 }) {
-  if (hAgl0 <= 0.05) {
+  const delay = Math.max(0, Number(servoDelayS || 0));
+  const altGround = Number(groundAltM || 0);
+  const hDrop = hAgl0 - altGround;
+
+  if (hDrop <= 0.05) {
     return {
-      tFall: 0,
-      impactN: n0,
-      impactE: e0,
-      trajectory: [{ t: 0, n: n0, e: e0, d: 0 }]
+      tFall: delay,
+      impactN: n0 + vn0 * delay,
+      impactE: e0 + ve0 * delay,
+      trajectory: [{ t: 0, n: n0, e: e0, d: -altGround }]
     };
   }
 
   const cdA = computeCdArea(payloadCfg);
   const kDrag = (0.5 * rho * cdA) / payloadCfg.mass_kg;
+
+  const nRel = n0 + vn0 * delay;
+  const eRel = e0 + ve0 * delay;
 
   let pn = 0;
   let pe = 0;
@@ -69,9 +79,12 @@ export function simulateDropTrajectory({
   let vn = vn0;
   let ve = ve0;
   let vd = vd0;
-  let t = 0;
+  let t = delay;
 
   const trajectory = [{ t: 0, n: n0, e: e0, d: -hAgl0 }];
+  if (delay > 1e-6) {
+    trajectory.push({ t: delay, n: nRel, e: eRel, d: -hAgl0 });
+  }
   const maxSteps = Math.ceil(maxFallS / dt);
 
   for (let i = 0; i < maxSteps; i++) {
@@ -105,13 +118,13 @@ export function simulateDropTrajectory({
     vd += (dt / 6) * (ad1 + 2 * ad2 + 2 * ad3 + ad4);
     t += dt;
 
-    if (pd >= hAgl0) {
+    if (pd >= hDrop) {
       const dpd = pd - pdPrev;
-      const frac = dpd > 1e-9 ? Math.max(0, Math.min(1, (hAgl0 - pdPrev) / dpd)) : 1;
+      const frac = dpd > 1e-9 ? Math.max(0, Math.min(1, (hDrop - pdPrev) / dpd)) : 1;
       const tHit = tPrev + frac * dt;
-      const nHit = n0 + pnPrev + frac * (pn - pnPrev);
-      const eHit = e0 + pePrev + frac * (pe - pePrev);
-      trajectory.push({ t: tHit, n: nHit, e: eHit, d: 0 });
+      const nHit = nRel + pnPrev + frac * (pn - pnPrev);
+      const eHit = eRel + pePrev + frac * (pe - pePrev);
+      trajectory.push({ t: tHit, n: nHit, e: eHit, d: -altGround });
       return {
         tFall: tHit,
         impactN: nHit,
@@ -119,13 +132,13 @@ export function simulateDropTrajectory({
         trajectory
       };
     }
-    trajectory.push({ t, n: n0 + pn, e: e0 + pe, d: pd - hAgl0 });
+    trajectory.push({ t, n: nRel + pn, e: eRel + pe, d: pd - hAgl0 });
   }
 
   return {
     tFall: t,
-    impactN: n0 + pn,
-    impactE: e0 + pe,
+    impactN: nRel + pn,
+    impactE: eRel + pe,
     trajectory
   };
 }

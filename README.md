@@ -123,7 +123,7 @@ Atau di Linux/WSL2:
 ./start.sh
 ```
 
-Secara default, simulasi berjalan dalam posisi **stay di awal** (pesawat *idle* dan *disarmed* di titik Home `-7.6181431, 112.8460063`, `15 m MSL`, tanpa mengunggah misi bawaan terlebih dahulu), sehingga Anda bebas merancang misi sendiri:
+Secara default, simulasi berjalan dalam posisi **stay di awal** (pesawat *idle* dan *disarmed* di titik Home `-7.6181431, 112.8460063`, `15 m MSL`, heading awal `10°` searah lurus utara runway tanpa mengunggah misi bawaan terlebih dahulu), sehingga Anda bebas merancang misi sendiri:
 
 1. **Hubungkan Mission Planner**:
    - Buka aplikasi **Mission Planner**.
@@ -139,7 +139,7 @@ Secara default, simulasi berjalan dalam posisi **stay di awal** (pesawat *idle* 
    - Jalur waypoint yang Anda tulis di Mission Planner akan terbaca otomatis dari FC (`Misi FC: X WP`) dan tampil sebagai garis & titik biru.
    - Pada panel **Target Drop (Lat / Lon)** di sisi kanan layar:
      - Isi **Latitude (deg)** dan **Longitude (deg)** titik sasaran dropping (contoh: `-7.6181431` dan `112.8505379`), serta **Elevasi Tanah Rel. Home (m)** (`0.0` jika datar setinggi Home).
-     - Peta tanah 3D otomatis menampilkan ubin **OpenStreetMap** (atau opsi **Satelit** / **Grid**) yang tergeoreferensi tepat ke lokasi Home, dengan cache disk otomatis di `logs/tile_cache/`.
+     - Peta tanah 3D otomatis menampilkan citra **Satelit** (dengan opsi **OSM** dan **Grid**) berjangkauan luas yang tergeoreferensi tepat ke lokasi Home, dengan cache disk otomatis di `logs/tile_cache/`.
      - Klik **Set Target Drop**. Penanda bullseye merah **`TARGET DROP`** akan berpindah ke koordinat tersebut dan parameter `DRP_LAT_HI/LO`, `DRP_LON_HI/LO` langsung terkirim ke `drop_calc.lua` di FC.
 4. **Terbangkan Misi (`AUTO Takeoff`) dari Mission Planner**:
    - Pindah ke tab **Flight Data** $\rightarrow$ subtab **Actions**.
@@ -171,6 +171,60 @@ Buka **`http://127.0.0.1:5173`** lalu gunakan tombol **Play/Pause**, slider time
 
 ---
 
+## Panduan Fitur & Elemen Visual ESPYRO Ground Viewer
+
+**ESPYRO Ground Viewer** (`http://127.0.0.1:5173`) dirancang untuk memantau telemetri 3D wahana secara *real-time* sekaligus mengelola target dropping independen dari waypoint Mission Planner.
+
+### 1. Toolbar Atas (Navigasi & Pengaturan Tampilan)
+| Kontrol / Chip | Fungsi |
+| :--- | :--- |
+| **`LIVE` / `REPLAY`** | Beralih antara telemetri langsung SITL (`UDP 14551`) atau pemutaran ulang rekaman `.tlog` di `logs/tlogs/`. |
+| **Dropdown `Log`** | *(Muncul di mode `REPLAY`)* Memilih file rekaman `.tlog` yang ingin diputar. |
+| **Kamera (`Orbit`, `Follow`, `Chase`, `Target`, `Top`)** | **`Orbit`**: putar bebas sekitar titik fokus; **`Follow`**: kamera mengikuti translasi pesawat secara halus; **`Chase`**: kamera membuntuti ekor pesawat sesuai attitude; **`Target`**: fokus ke bullseye target drop; **`Top`**: tampilan tegak lurus dari atas (*top-down*). |
+| **Lapisan Peta (`Satelit`, `OSM`, `Grid`)** | **`Satelit`**: citra Esri World Imagery se-Indonesia (`z=6` Sabang–Merauke + LOD dinamis hingga `z=17`, cache lokal di `logs/tile_cache/`); **`OSM`**: peta jalan OpenStreetMap; **`Grid`**: kisi koordinat gelap ringan tanpa peta foto. |
+| **`Skala 1:1`** | Toggle ukuran model 3D `LELA.stl` & balok paket antara skala diperbesar (`10x`/`11x` agar mudah terlihat dari ketinggian di atas citra satelit) dan ukuran fisik nyata **1:1**. |
+| **Tombol Fokus Wahana** *(ikon bidik crosshair)* | Mengarahkan ulang pusat kamera seketika ke posisi pesawat saat ini (atau ke area Home–Target bila belum ada telemetri). |
+| **Chip Status (`fps`, `X WP`, `CONNECTED`)** | Menampilkan *frame rate* WebGL, jumlah waypoint navigasi aktif di flight controller, dan status koneksi WebSocket ke `bridge/server.py`. |
+| **Toggle Panel Kiri / Kanan** *(2 ikon layout paling kanan)* | Melipat atau memunculkan panel telemetri kiri dan panel Target/Console kanan untuk memperluas viewport 3D. |
+
+### 2. Arti Panah & Penanda di Viewport 3D
+- **Panah Biru Muda (`#38bdf8`) Mengambang di Atas Wahana**: Menunjukkan **arah tiupan vektor angin** (*wind-to vector* dari `ahrs:wind_estimate()` EKF). Panah menunjuk ke arah **ke mana angin mendorong pesawat & paket** (berlawanan 180° dari pembacaan *"Angin (Dari)"* pada HUD/MAVLink `WIND`), dengan panjang panah proporsional terhadap kecepatan angin.
+- **Garis Biru Muda (`#38bdf8`) Lurus ke Depan Hidung Wahana**: Sumbu arah hidung pesawat `LELA.stl` untuk memperjelas *heading* wahana dari jarak jauh, dilengkapi lampu navigasi **merah** di ujung sayap kiri (port) dan **hijau** di ujung sayap kanan (starboard).
+- **Garis Vertikal Putih + Cincin Proyeksi Tanah**: Garis tegak lurus (*plumb line*) dan lingkaran bayangan putih-hitam di permukaan tanah yang memudahkan membaca posisi horizontal (*ground footprint*) pesawat terhadap runway maupun target.
+- **Jejak Biru Tua (`Jejak UAV`)**: Riwayat lintasan terbang pesawat yang terus digambar selama sesi `LIVE` maupun `REPLAY`.
+- **Titik & Garis Abu-abu (`WP1`, `WP2`, ...)**: Rute waypoint misi aktif yang dibaca otomatis dari Mission Planner / flight controller.
+- **Cincin Cyan `HOME`**: Posisi titik asal (`WP 0`), menjadi pusat koordinat lokal NED `(0, 0, 0)`.
+- **Bullseye Merah (`TARGET DROP`) + Tiang Merah**: Koordinat sasaran jatuhnya paket yang ditetapkan dari panel **Target Drop** (terpisah dari nomor waypoint misi).
+- **Oktahedron Putih (`Titik Lepas`)**: Prediksi posisi pesawat di udara saat servo harus dibuka agar paket jatuh ke target setelah mempertimbangkan ketinggian, kecepatan tanah, angin, densitas udara barometrik, dan `servo.delay_s`.
+- **Cincin & Pin Kuning (`Prediksi / Impact`) + Garis Merah (`Miss`)**: Titik jatuh prediksi dari FC (`DRP_IMPN/E`), serta hasil simulasi RK4 pasca-rilis (*Sim Impact*) beserta garis merah jarak meleset (*miss distance*) ke pusat bullseye.
+- **Balok Oranye & Kurva Oranye**: Animasi jatuhnya paket fisik `14.5 × 7.0 × 6.5 cm` (`0.50 kg`) yang muncul saat Servo 8 aktif (`>= 1700 µs`).
+
+### 3. Panel Kiri (Telemetri & Panduan Dropping)
+- **Status Wahana**: Badge **`ARMED` / `DISARMED`**, **`Flight Mode`** (`MANUAL`, `AUTO`, `RTL`, dll.), **`Waypoint`** aktif (`WP X`), dan **`Servo 8`** (`1100 µs` terkunci → `1900 µs` terbuka).
+- **Kinematika Penerbangan**: **`Airspeed`**, **`Groundspeed`**, **`Alt AGL`**, dan **`Heading`** kompas (dalam derajat True).
+- **Orientasi & Angin**: Kompas grafis menampilkan siluet orientasi pesawat (putih) + panah arah asal angin (biru muda), **`Attitude (R / P)`** (Roll / Pitch), dan **`Angin (Dari)`** yang selalu dinormalisasi ke **`0°–359°`**.
+- **Panduan Dropping**:
+  - Badge status logika Lua: **`NOT READY`** (`-1`, AHRS belum siap), **`STANDBY`** (`0`, di luar koridor approach, belum arming, masih takeoff, atau ketinggian $\le 30\ \text{m}$), **`FINAL ARMED`** (`1`, seluruh gerbang keselamatan terpenuhi dan menghitung mundur pelepasan), **`GATES BLOCKED`** (`2`, di koridor target namun ada gerbang yang menahan seperti roll/cross-track/mode), dan **`RELEASED!`** (`3`, servo pelepasan telah dipicu).
+  - **`Jarak Rilis`** (`DRP_DIST`), **`Time-to-Go`** (`DRP_TGO`), **`Cross-Track`** (`DRP_XTK` terhadap titik lepas terkompensasi angin), **`Prediksi Miss`** (`DRP_MISS` prediksi FC sesaat sebelum/saat trigger), dan **`Sim Impact Miss`** (jarak jatuh simulasi 3D pasca-rilis beserta komponen **`A:` *along-track*** dan **`C:` *cross-track*** sejajar lintasan terbang).
+
+### 4. Panel Kanan (Target Drop, Aksi Misi & Console GCS)
+- **Input `Latitude (deg)`, `Longitude (deg)`, & `Elevasi Tanah Rel. Home (m)`**: Mendukung format titik desimal (`-7.6181431`), koma desimal Indonesia (`-7,6181431`), derajat-menit-detik (`7°37'05.31"S`), serta *paste* langsung sepasang `Lat, Lon` dari Mission Planner pada kolom Latitude.
+- **`Set Target Drop`**: Mengirim target presisi 7 desimal (`int32 degE7`) ke FC via parameter `DRP_LAT_HI/LO`, `DRP_LON_HI/LO`, dan `DRP_TGT_ALT`, sekaligus mereset penanda drop agar siap untuk pass berikutnya.
+- **`Sync Misi`**: Meminta `bridge/server.py` menarik ulang daftar waypoint dari FC segera tanpa menunggu polling 3 detik (berguna langsung setelah klik **Write WPs** di Mission Planner).
+- **`Reset Servo`**: Mengirim parameter **`DRP_RESET = 1`** ke `drop_calc.lua` untuk mengembalikan status Lua & **Servo 8** ke kondisi terkunci (`1100 µs`) serta membersihkan visual/animasi drop sebelumnya **tanpa menghapus jejak lintasan terbang** (berguna untuk uji dropping berulang atau *DO_JUMP* pass berikutnya).
+- **`Console GCS (STATUSTEXT)` & `Bersihkan`**: Menampilkan pesan diagnostik langsung dari ArduPlane & `drop_calc.lua` (termasuk status `DROP: Ready`, `DROP: Target`, dan ringkasan `DROP: RELEASE!`); tombol **`Bersihkan`** mengosongkan daftar log di layar.
+
+### 5. Bar Kontrol `REPLAY` & Aturan Keselamatan Servo (`drop_calc.lua`)
+- **Kontrol Timeline `REPLAY`** *(di bawah viewport saat mode `REPLAY`)*: Tombol **Play/Pause** (shortcut **`Space`**), slider waktu dengan penanda garis vertikal kuning pada detik momen rilis, serta pemilih kecepatan **`0.25x` – `4x`**.
+- **Aturan Keselamatan Pelepasan Servo 8 (`lua/modules/drop_config.lua` & `lua/drop_calc.lua`)**:
+  Servo pelepasan **hanya diizinkan membuka** ke `1900 µs` apabila **seluruh** kondisi berikut terpenuhi bersamaan:
+  1. Wahana dalam kondisi **`ARMED`** (saat disarmed, status selalu `STANDBY` dan Servo 8 dipaksa terkunci di `1100 µs`).
+  2. Fase **`TAKEOFF` telah selesai** (`takeoff_cleared == true`, tidak sedang `vehicle:is_taking_off()` / `NAV_TAKEOFF` cmd 22 / `NAV_VTOL_TAKEOFF` cmd 84, dan tidak sedang fase `LAND`).
+  3. Ketinggian di atas **`30 m`** (`alt_rel_home > 30.0 m` sekaligus `h_agl > 30.0 m`, dan `<= 150.0 m`), sehingga wahana yang berada di darat atau taxi dekat titik drop tidak akan memicu buka-tutup servo otomatis.
+  4. Mode **`AUTO`** dengan **`MISSION_RUNNING`**, *groundspeed* `>= 8.0 m/s`, `roll <= 12°`, `rel_xtk <= 15.0 m`, target tidak sedang berpindah (*settling*), dan waktu menuju titik lepas `t_go <= 0.025 s`.
+
+---
+
 ## Struktur Folder
 
 ```text
@@ -178,12 +232,15 @@ dropping-system/
 ├── assets/
 │   ├── LELA.stl                   # Model 3D wahana (binary STL, satuan mm, span 2020 mm)
 │   ├── LELA.stp                   # Model CAD STEP asli
-│   └── convert_step.py            # Utilitas inspeksi STL & konversi .stp -> .stl/.glb
+│   ├── convert_step.py            # Utilitas inspeksi STL & konversi .stp -> .stl/.glb
+│   ├── logo-espyro-putih.png      # Emblem raster putih ESPYRO
+│   └── logo-espyro-putih.svg      # Emblem vektor SVG putih bersih (4 path, viewBox simetris)
 ├── bridge/
-│   ├── server.py                  # Server WebSocket/REST + sinkronisasi misi FC & target DRP_*
+│   ├── server.py                  # Server WebSocket/REST + rate ladder MAVLink & sinkronisasi misi FC
+│   ├── tile_proxy.py              # Proxy tile Satelit/OSM dengan cache disk lokal (logs/tile_cache/)
 │   └── tlog_io.py                 # Recorder & parser file .tlog (kompatibel Mission Planner)
 ├── lua/
-│   ├── drop_calc.lua              # Skrip Lua FC (RK4 + trigger prediktif t_go + tabel param DRP_)
+│   ├── drop_calc.lua              # Skrip Lua FC (RK4 + trigger prediktif t_go + safety gate > 30 m & armed)
 │   └── modules/
 │       └── drop_config.lua        # Konfigurasi payload, servo, target default, & safety gates
 ├── model/
@@ -191,18 +248,20 @@ dropping-system/
 ├── sitl/
 │   ├── setup_sitl.ps1             # Pengunduh binary SITL ArduPlane 4.7.x + DLL Cygwin
 │   ├── plane_base.parm            # Parameter dasar pesawat SITL (EKF3 aktif)
-│   ├── lela_drop.parm             # Parameter drop: SCR_ENABLE, SERVO8_FUNCTION=94, SIM_WIND_*
+│   ├── lela_drop.parm             # Parameter drop: SCR_ENABLE, SERVO8_FUNCTION=94, SR1_* 30 Hz, SIM_WIND_*
 │   ├── mission_drop.waypoints     # Contoh misi uji QGC WPL 110
 │   └── upload_mission.py          # Pengunggah misi MISSION_ITEM_INT (presisi integer degE7)
 ├── tests/
 │   ├── test_ref_model.py          # Unit test pytest fisika jatuh & presisi degE7
-│   ├── test_viewer_math.mjs       # Uji konsistensi koordinat & RK4 JavaScript
+│   ├── test_viewer_math.mjs       # Uji konsistensi koordinat, RK4 JS, coordParser, & MotionEngine
 │   ├── verify_stage1_sitl.py      # Verifikasi otomatis SITL + Mission Planner + takeoff AUTO
 │   ├── verify_stage2_sitl_drop.py # Verifikasi otomatis 4 skenario angin (Lua vs ref_model)
 │   └── verify_stage3_e2e.py       # Verifikasi otomatis Bridge, .tlog replay, & JS physics
-├── viewer/                        # Aplikasi web Three.js + Vite
+├── viewer/                        # Aplikasi web Three.js + Vite (ESPYRO Ground Viewer)
 │   ├── public/viewer_config.json  # Konfigurasi model 3D, skala, orientasi, & parameter paket
-│   └── src/                       # coords.js, physics.js, scene.js, main.js
+│   └── src/                       # coords.js, coordParser.js, mapTiles.js, motionEngine.js, physics.js, scene.js, main.js
+├── AGENTS.md / CLAUDE.md          # Konteks arsitektur & engineering invariants untuk agen AI (EN)
+├── DESIGN.md                      # Spesifikasi token UI/UX & layout ESPYRO Ground Viewer (EN)
 ├── .env.example                   # Contoh variabel lingkungan non-sensitif (aman)
 ├── .gitignore                     # Mengecualikan .env, .venv, node_modules, logs, sitl/bin
 ├── requirements.txt               # Dependensi Python (pymavlink, aiohttp, numpy, pytest)

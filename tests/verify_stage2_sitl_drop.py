@@ -105,7 +105,7 @@ def run_single_scenario(name: str, wind_spd: float, wind_dir: float) -> Scenario
         "--speedup",
         "8",
         "--home",
-        "-7.6181431,112.8460063,15.0,90.0",
+        "-7.6181431,112.8460063,15.0,10.0",
         "--defaults",
         "../plane_base.parm,../lela_drop.parm,override.parm",
         "--serial0",

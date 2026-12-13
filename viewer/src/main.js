@@ -1,4 +1,10 @@
 import "../style.css";
+import {
+  formatE7,
+  normalizeNumToken,
+  parseCoordToE7,
+  trySplitCoordPair
+} from "./coordParser.js";
 import { DropScene3D } from "./scene.js";
 
 const STAT_LABELS = {
@@ -126,6 +132,8 @@ async function boot() {
   let lastDiscreteKey = "";
   let lastCompassHdg = -999;
   let lastCompassWind = -999;
+  let targetFormDirty = false;
+  let targetHydratedOnce = false;
 
   function setFeedback(text, kind = "neutral") {
     elTargetFeedback.textContent = text;
@@ -209,8 +217,8 @@ async function boot() {
       elCompassUav.setAttribute("transform", `rotate(${hdg} 50 50)`);
       lastCompassHdg = hdg;
     }
-    if ((windSpd || 0) > 0.2) {
-      const wDir = Math.round(windFromDeg || 0);
+    if ((windSpd || 0) >= 0.1) {
+      const wDir = ((Math.round(windFromDeg || 0) % 360) + 360) % 360;
       if (Math.abs(wDir - lastCompassWind) >= 0.5 || elCompassWind.getAttribute("opacity") !== "0.95") {
         elCompassWind.setAttribute("transform", `rotate(${wDir} 50 50)`);
         elCompassWind.setAttribute("opacity", "0.95");
@@ -249,8 +257,10 @@ async function boot() {
 
     const rDeg = ((f.roll || 0) * 180) / Math.PI;
     const pDeg = ((f.pitch || 0) * 180) / Math.PI;
+    const wSpd = f.wind_speed || 0;
+    const wFromNorm = ((Math.round(f.wind_from_deg || 0) % 360) + 360) % 360;
     setText(hud.att, `${rDeg.toFixed(1)}° / ${pDeg.toFixed(1)}°`);
-    setText(hud.wind, `${(f.wind_speed || 0).toFixed(1)} m/s @ ${Math.round(f.wind_from_deg || 0)}°`);
+    setText(hud.wind, wSpd >= 0.1 ? `${wSpd.toFixed(1)} m/s @ ${wFromNorm}°` : "0.0 m/s @ --");
     setText(hud.wp, `WP ${f.wp_seq ?? 0}`);
     setText(hud.servo, `${f.servo8_pwm ?? 1100} µs`);
 
@@ -293,7 +303,6 @@ async function boot() {
       scene3d.setReplayTimeline(tl);
       renderReleaseMarkers(tl.release_times_s, tl.duration_s);
       updateReplayControls(true, replaySpeed, 0, tl.duration_s || 0);
-      // Pause server-side REPLAY broadcast loop so local 60-144Hz timeline owns playback
       sendCmd({ action: "pause" });
     } catch (err) {
       console.error("Gagal memuat replay timeline lokal:", err);
@@ -348,14 +357,11 @@ async function boot() {
 
         if (msg.target) {
           scene3d.setTarget(msg.target);
-          if (document.activeElement !== elTgtLat) {
-            elTgtLat.value = (msg.target.lat_e7 * 1e-7).toFixed(7);
-          }
-          if (document.activeElement !== elTgtLon) {
-            elTgtLon.value = (msg.target.lon_e7 * 1e-7).toFixed(7);
-          }
-          if (document.activeElement !== elTgtAlt) {
+          if (!targetFormDirty || !targetHydratedOnce) {
+            elTgtLat.value = msg.target.lat_str || formatE7(msg.target.lat_e7);
+            elTgtLon.value = msg.target.lon_str || formatE7(msg.target.lon_e7);
             elTgtAlt.value = Number(msg.target.alt_rel_home_m || 0).toFixed(1);
+            targetHydratedOnce = true;
           }
         }
 
@@ -394,20 +400,62 @@ async function boot() {
     };
   }
 
+  for (const inp of [elTgtLat, elTgtLon, elTgtAlt]) {
+    inp.addEventListener("input", () => {
+      targetFormDirty = true;
+    });
+  }
+
+  elTgtLat.addEventListener("paste", (e) => {
+    const pasted = e.clipboardData?.getData("text");
+    const pair = trySplitCoordPair(pasted);
+    if (pair) {
+      e.preventDefault();
+      elTgtLat.value = formatE7(pair.latE7);
+      elTgtLon.value = formatE7(pair.lonE7);
+      targetFormDirty = true;
+      setFeedback("Pasangan Lat/Lon Mission Planner terdeteksi otomatis. Klik Set Target Drop.", "neutral");
+    }
+  });
+
   elTargetForm.addEventListener("submit", (e) => {
     e.preventDefault();
-    const lat = elTgtLat.value.trim();
-    const lon = elTgtLon.value.trim();
-    const alt = Number(elTgtAlt.value || 0);
-    if (!lat || !lon || Number.isNaN(Number(lat)) || Number.isNaN(Number(lon))) {
-      setFeedback("Masukkan angka Latitude & Longitude yang valid.", "err");
+    let latE7 = parseCoordToE7(elTgtLat.value);
+    let lonE7 = parseCoordToE7(elTgtLon.value);
+
+    // Jika user menempelkan "lat, lon" sekaligus di salah satu kotak lalu tekan Enter
+    if (latE7 === null || lonE7 === null) {
+      const pair = trySplitCoordPair(elTgtLat.value) || trySplitCoordPair(elTgtLon.value);
+      if (pair) {
+        latE7 = pair.latE7;
+        lonE7 = pair.lonE7;
+      }
+    }
+
+    if (
+      latE7 === null ||
+      lonE7 === null ||
+      latE7 < -900000000 ||
+      latE7 > 900000000 ||
+      lonE7 < -1800000000 ||
+      lonE7 > 1800000000
+    ) {
+      setFeedback("Format Latitude/Longitude tidak valid (contoh: -7.6181431 atau -7,6181431).", "err");
       return;
     }
+
+    const latNorm = formatE7(latE7);
+    const lonNorm = formatE7(lonE7);
+    const alt = Number(normalizeNumToken(elTgtAlt.value) || 0);
+    elTgtLat.value = latNorm;
+    elTgtLon.value = lonNorm;
+    targetFormDirty = false;
+
     if (!localReplayActive) {
-      scene3d.resetFlightVisuals();
+      scene3d.resetDropVisuals();
     }
-    sendCmd({ action: "set_target", lat, lon, alt_rel_home_m: alt, active: true });
-    setFeedback(`Target dikirim ke FC: ${lat}, ${lon} (alt=${alt.toFixed(1)} m)`, "ok");
+    sendCmd({ action: "set_target", lat: latNorm, lon: lonNorm, alt_rel_home_m: alt, active: true });
+    setFeedback(`Target presisi dikirim ke FC: ${latNorm}, ${lonNorm} (alt=${alt.toFixed(1)} m)`, "ok");
   });
 
   elSyncWpBtn.addEventListener("click", () => {
@@ -417,7 +465,7 @@ async function boot() {
 
   elResetDropBtn.addEventListener("click", () => {
     if (!localReplayActive) {
-      scene3d.resetFlightVisuals();
+      scene3d.resetDropVisuals();
     }
     sendCmd({ action: "reset_drop" });
     setFeedback("Perintah reset servo drop dikirim ke FC.", "ok");

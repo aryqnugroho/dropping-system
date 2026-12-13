@@ -124,11 +124,11 @@ def apply_mavlink_message(
         state["groundspeed"] = float(msg.groundspeed)
         state["heading_deg"] = float(msg.heading)
     elif mtype == "WIND":
-        # WIND.direction adalah arah ASAL angin (true deg)
+        # WIND.direction adalah arah ASAL angin (true deg, bisa bernilai [-180..180])
         wdir = float(msg.direction)
         wspd = float(msg.speed)
         rad = math.radians(wdir)
-        state["wind_from_deg"] = wdir
+        state["wind_from_deg"] = wdir % 360.0
         state["wind_speed"] = wspd
         state["wind_n"] = -wspd * math.cos(rad)
         state["wind_e"] = -wspd * math.sin(rad)

@@ -16,7 +16,7 @@ local MAV_SEVERITY_WARNING = 4
 local function split_e7(val)
     local sign = (val < 0) and -1 or 1
     local mag = math.abs(val)
-    return sign * math.floor(mag / 10000), sign * (mag % 10000)
+    return sign * (mag // 10000), sign * (mag % 10000)
 end
 
 local function round_int(x)
@@ -69,6 +69,8 @@ local DT_S = cfg.sim.dt_s
 -- State internal
 local released = false
 local release_info = nil
+local takeoff_cleared = false
+local last_servo_pwm = nil
 local last_telem_ms = 0
 local last_stat_ms = 0
 local ready_announced = false
@@ -185,6 +187,28 @@ local function format_e7(val_e7)
     return string.format("%s%d.%07d", sign, deg, frac)
 end
 
+local function set_servo_locked()
+    if last_servo_pwm ~= cfg.servo.pwm_locked then
+        SRV_Channels:set_output_pwm(cfg.servo.func_num, cfg.servo.pwm_locked)
+        last_servo_pwm = cfg.servo.pwm_locked
+    end
+end
+
+local function set_servo_release(is_armed, alt_rel_home, h_agl, in_takeoff, tkoff_done)
+    -- Defense-in-depth: servo tidak boleh terbuka bila belum arming, masih takeoff, atau ketinggian <= 30 m
+    if not (is_armed
+        and (not in_takeoff)
+        and ((not cfg.gates.require_post_takeoff) or tkoff_done)
+        and (alt_rel_home > cfg.gates.min_alt_home_m)
+        and (h_agl > cfg.gates.min_alt_agl_m)) then
+        set_servo_locked()
+        return false
+    end
+    SRV_Channels:set_output_pwm(cfg.servo.func_num, cfg.servo.pwm_release)
+    last_servo_pwm = cfg.servo.pwm_release
+    return true
+end
+
 local function sync_target_from_params(now_ms)
     local lat_e7 = round_int(P_LAT_HI:get()) * 10000 + round_int(P_LAT_LO:get())
     local lon_e7 = round_int(P_LON_HI:get()) * 10000 + round_int(P_LON_LO:get())
@@ -196,8 +220,8 @@ local function sync_target_from_params(now_ms)
         if changed then
             released = false
             release_info = nil
-            SRV_Channels:set_output_pwm(cfg.servo.func_num, cfg.servo.pwm_locked)
-            pending_tgt_announce_ms = now_ms + 150
+            set_servo_locked()
+            pending_tgt_announce_ms = now_ms + 350
         end
     end
 
@@ -206,9 +230,10 @@ local function sync_target_from_params(now_ms)
         gcs:send_text(MAV_SEVERITY_INFO, string.format(
             "DROP: Target %s, %s", format_e7(active_lat_e7), format_e7(active_lon_e7)))
     end
+    return pending_tgt_announce_ms ~= nil
 end
 
-local function emit_named_telemetry(stat, dist_m, tgo_s, xtk_m, off_n, off_e, imp_n, imp_e, miss_m, t_fall)
+local function emit_named_telemetry(stat, dist_m, tgo_s, xtk_m, off_n, off_e, imp_n, imp_e, miss_m, t_fall, rho)
     gcs:send_named_float("DRP_STAT", stat)
     gcs:send_named_float("DRP_DIST", dist_m)
     gcs:send_named_float("DRP_TGO", tgo_s)
@@ -219,14 +244,7 @@ local function emit_named_telemetry(stat, dist_m, tgo_s, xtk_m, off_n, off_e, im
     gcs:send_named_float("DRP_IMPE", imp_e)
     gcs:send_named_float("DRP_MISS", miss_m)
     gcs:send_named_float("DRP_TFAL", t_fall)
-end
-
-local function set_servo_locked()
-    SRV_Channels:set_output_pwm(cfg.servo.func_num, cfg.servo.pwm_locked)
-end
-
-local function set_servo_release()
-    SRV_Channels:set_output_pwm(cfg.servo.func_num, cfg.servo.pwm_release)
+    gcs:send_named_float("DRP_RHO", rho or cfg.sim.rho_default)
 end
 
 local function update()
@@ -245,9 +263,9 @@ local function update()
         ready_announced = true
     end
 
-    sync_target_from_params(now_ms)
+    local target_settling = sync_target_from_params(now_ms)
 
-    -- Reset manual via parameter DRP_RESET=1 atau otomatis saat disarm
+    -- Reset manual via parameter DRP_RESET=1 atau kunci penuh saat belum arming
     local is_armed = arming:is_armed()
     if P_RESET:get() >= 1.0 then
         P_RESET:set(0)
@@ -255,11 +273,23 @@ local function update()
         release_info = nil
         set_servo_locked()
         gcs:send_text(MAV_SEVERITY_INFO, "DROP: Reset servo -> LOCKED")
-    elseif released and (not is_armed) then
-        released = false
-        release_info = nil
-        set_servo_locked()
-        gcs:send_text(MAV_SEVERITY_INFO, "DROP: Disarmed -> LOCKED")
+    end
+
+    if not is_armed then
+        takeoff_cleared = false
+        if released then
+            released = false
+            release_info = nil
+            set_servo_locked()
+            gcs:send_text(MAV_SEVERITY_INFO, "DROP: Disarmed -> LOCKED")
+        else
+            set_servo_locked()
+        end
+        if now_ms - last_telem_ms >= cfg.sim.telemetry_ms then
+            last_telem_ms = now_ms
+            emit_named_telemetry(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, get_air_density())
+        end
+        return update, cfg.sim.loop_ms
     end
 
     if not released then
@@ -269,7 +299,7 @@ local function update()
     if not ahrs:healthy() then
         if now_ms - last_telem_ms >= cfg.sim.telemetry_ms then
             last_telem_ms = now_ms
-            emit_named_telemetry(-1, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+            emit_named_telemetry(-1, 0, 0, 0, 0, 0, 0, 0, 0, 0, get_air_density())
         end
         return update, cfg.sim.loop_ms
     end
@@ -288,7 +318,8 @@ local function update()
                 3, 0.0, 0.0, release_info.xtk,
                 release_info.off_n, release_info.off_e,
                 release_info.imp_n, release_info.imp_e,
-                release_info.miss_m, release_info.t_fall
+                release_info.miss_m, release_info.t_fall,
+                release_info.rho
             )
         end
         return update, cfg.sim.loop_ms
@@ -298,7 +329,7 @@ local function update()
     if not tgt_active then
         if now_ms - last_telem_ms >= cfg.sim.telemetry_ms then
             last_telem_ms = now_ms
-            emit_named_telemetry(0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+            emit_named_telemetry(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, get_air_density())
         end
         return update, cfg.sim.loop_ms
     end
@@ -307,15 +338,24 @@ local function update()
     local ve = vel_ned:y()
     local vd = vel_ned:z()
     local vg = math.sqrt(vn * vn + ve * ve)
-    local h_agl = -ned_home:z() - P_TGT_ALT:get()
+    local alt_rel_home = -ned_home:z()
+    local h_agl = alt_rel_home - P_TGT_ALT:get()
 
     local nav_id = mission:get_current_nav_id()
-    local in_tkoff_or_land = vehicle:is_taking_off() or vehicle:is_landing() or (nav_id == 22) or (nav_id == 21)
+    local in_takeoff = vehicle:is_taking_off() or (nav_id == 22) or (nav_id == 84)
+    local in_landing = vehicle:is_landing() or (nav_id == 21) or (nav_id == 85)
+    if (not in_takeoff) and (not in_landing) and (alt_rel_home > cfg.gates.min_alt_home_m) then
+        takeoff_cleared = true
+    end
 
-    if in_tkoff_or_land or vg < cfg.gates.min_groundspeed_ms or h_agl < 2.0 then
+    if in_takeoff or in_landing
+        or (cfg.gates.require_post_takeoff and (not takeoff_cleared))
+        or (alt_rel_home <= cfg.gates.min_alt_home_m)
+        or (h_agl <= cfg.gates.min_alt_agl_m)
+        or (vg < cfg.gates.min_groundspeed_ms) then
         if now_ms - last_telem_ms >= cfg.sim.telemetry_ms then
             last_telem_ms = now_ms
-            emit_named_telemetry(0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+            emit_named_telemetry(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, get_air_density())
         end
         return update, cfg.sim.loop_ms
     end
@@ -330,7 +370,7 @@ local function update()
     if d_tgt_along < -40.0 or d_tgt_along > cfg.gates.approach_activate_dist_m or track_xtk > cfg.gates.approach_activate_xtk_m then
         if now_ms - last_telem_ms >= cfg.sim.telemetry_ms then
             last_telem_ms = now_ms
-            emit_named_telemetry(0, d_tgt_along, 99.0, track_xtk, 0, 0, 0, 0, 0, 0)
+            emit_named_telemetry(0, d_tgt_along, 99.0, track_xtk, 0, 0, 0, 0, 0, 0, get_air_density())
         end
         return update, cfg.sim.loop_ms
     end
@@ -359,6 +399,7 @@ local function update()
     local pred_miss_m = math.sqrt(err_imp_n * err_imp_n + err_imp_e * err_imp_e)
 
     local d_along = to_rel:x() * u_gn + to_rel:y() * u_ge
+    local rel_xtk = math.abs(to_rel:x() * (-u_ge) + to_rel:y() * u_gn)
     local t_go = d_along / vg
 
     local mode = vehicle:get_mode()
@@ -366,44 +407,51 @@ local function update()
     local roll_deg = math.abs(math.deg(ahrs:get_roll_rad()))
     local gates_ok = (mode == cfg.gates.plane_mode_auto)
         and is_armed
+        and (not target_settling)
+        and (not in_takeoff)
+        and (not in_landing)
+        and ((not cfg.gates.require_post_takeoff) or takeoff_cleared)
         and (mstate == mission.MISSION_RUNNING)
-        and (h_agl >= cfg.gates.min_alt_agl_m)
+        and (alt_rel_home > cfg.gates.min_alt_home_m)
+        and (h_agl > cfg.gates.min_alt_agl_m)
         and (h_agl <= cfg.gates.max_alt_agl_m)
         and (vg >= cfg.gates.min_groundspeed_ms)
-        and (track_xtk <= cfg.gates.max_crosstrack_m)
+        and (rel_xtk <= cfg.gates.max_crosstrack_m)
         and (roll_deg <= cfg.gates.max_roll_deg)
 
     local half_dt = 0.5 * (cfg.sim.loop_ms / 1000.0)
     if gates_ok and (t_go <= half_dt) and (t_go >= cfg.gates.min_tgo_s) then
-        set_servo_release()
-        released = true
-        release_info = {
-            xtk = track_xtk,
-            off_n = off_n,
-            off_e = off_e,
-            imp_n = err_imp_n,
-            imp_e = err_imp_e,
-            miss_m = pred_miss_m,
-            t_fall = t_fall,
-        }
-        emit_named_telemetry(3, d_along, t_go, track_xtk, off_n, off_e, err_imp_n, err_imp_e, pred_miss_m, t_fall)
-        gcs:send_text(MAV_SEVERITY_INFO, string.format(
-            "DROP: RELEASE! h=%.2f vn=%.2f ve=%.2f vd=%.2f wn=%.2f we=%.2f rho=%.4f offN=%.3f offE=%.3f miss=%.2f",
-            h_agl, vn, ve, vd, wn, we, rho, off_n, off_e, pred_miss_m))
+        if set_servo_release(is_armed, alt_rel_home, h_agl, in_takeoff, takeoff_cleared) then
+            released = true
+            release_info = {
+                xtk = rel_xtk,
+                off_n = off_n,
+                off_e = off_e,
+                imp_n = err_imp_n,
+                imp_e = err_imp_e,
+                miss_m = pred_miss_m,
+                t_fall = t_fall,
+                rho = rho,
+            }
+            emit_named_telemetry(3, d_along, t_go, rel_xtk, off_n, off_e, err_imp_n, err_imp_e, pred_miss_m, t_fall, rho)
+            gcs:send_text(MAV_SEVERITY_INFO, string.format(
+                "DROP: RELEASE! h=%.2f vn=%.2f ve=%.2f vd=%.2f wn=%.2f we=%.2f rho=%.4f offN=%.3f offE=%.3f miss=%.2f",
+                h_agl, vn, ve, vd, wn, we, rho, off_n, off_e, pred_miss_m))
+        end
         return update, cfg.sim.loop_ms
     end
 
     local stat = gates_ok and 1 or 2
     if now_ms - last_telem_ms >= cfg.sim.telemetry_ms then
         last_telem_ms = now_ms
-        emit_named_telemetry(stat, d_along, t_go, track_xtk, off_n, off_e, err_imp_n, err_imp_e, pred_miss_m, t_fall)
+        emit_named_telemetry(stat, d_along, t_go, rel_xtk, off_n, off_e, err_imp_n, err_imp_e, pred_miss_m, t_fall, rho)
     end
 
     if now_ms - last_stat_ms >= cfg.sim.status_text_ms then
         last_stat_ms = now_ms
         gcs:send_text(MAV_SEVERITY_INFO, string.format(
             "DROP: s=%d d=%.1fm t=%.2fs x=%.1fm r=%.1fd",
-            stat, d_along, t_go, track_xtk, roll_deg))
+            stat, d_along, t_go, rel_xtk, roll_deg))
     end
 
     return update, cfg.sim.loop_ms

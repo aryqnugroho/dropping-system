@@ -14,13 +14,14 @@ import threading
 import time
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from aiohttp import ClientSession, ClientTimeout, WSMsgType, web
+from aiohttp import WSMsgType, web
 from pymavlink import mavutil
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "sitl"))
 
+from bridge.tile_proxy import TILE_CACHE_DIR, TILE_URLS, setup_tile_proxy  # noqa: E402
 from bridge.tlog_io import (  # noqa: E402
     StatusTextAssembler,
     TlogTimeline,
@@ -34,14 +35,8 @@ import upload_mission  # noqa: E402
 
 ASSETS_DIR = REPO_ROOT / "assets"
 TLOG_DIR = REPO_ROOT / "logs" / "tlogs"
-TILE_CACHE_DIR = REPO_ROOT / "logs" / "tile_cache"
 DEFAULT_MISSION = REPO_ROOT / "sitl" / "mission_drop.waypoints"
 VIEWER_DIST = REPO_ROOT / "viewer" / "dist"
-
-TILE_URLS = {
-    "osm": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-    "satellite": "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-}
 
 DEFAULT_HOME: Dict[str, Any] = {
     "seq": 0,
@@ -65,6 +60,13 @@ def split_e7(val_e7: int) -> Tuple[int, int]:
     sign = -1 if val_e7 < 0 else 1
     mag = abs(val_e7)
     return sign * (mag // 10000), sign * (mag % 10000)
+
+
+def format_e7(val_e7: int) -> str:
+    """Format int32 degE7 ke string derajat 7 desimal tanpa konversi float."""
+    sign = "-" if val_e7 < 0 else ""
+    mag = abs(val_e7)
+    return f"{sign}{mag // 10000000}.{mag % 10000000:07d}"
 
 
 def load_mission_json(mission_path: Path) -> Dict[str, Any]:
@@ -206,6 +208,8 @@ class BridgeRuntime:
             self.target_data = {
                 "lat_e7": lat_e7,
                 "lon_e7": lon_e7,
+                "lat_str": format_e7(lat_e7),
+                "lon_str": format_e7(lon_e7),
                 "alt_rel_home_m": float(alt_rel_home_m),
                 "active": bool(active),
             }
@@ -260,8 +264,21 @@ class BridgeRuntime:
         veh_sysid = 0
         veh_compid = 0
         last_gcs_hb = 0.0
-        intervals_sent_count = 0
-        last_intervals_sent = 0.0
+        # Rate ladder aman terhadap limit ArduPlane 0.8 * SCHED_LOOP_RATE (50 Hz -> max 40 Hz)
+        stream_ladder: Dict[int, List[int]] = {
+            33: [33333, 50000, 100000],   # GLOBAL_POSITION_INT: 30 -> 20 -> 10 Hz
+            30: [33333, 50000, 100000],   # ATTITUDE: 30 -> 20 -> 10 Hz
+            74: [50000, 100000],          # VFR_HUD: 20 -> 10 Hz
+            36: [50000, 100000],          # SERVO_OUTPUT_RAW: 20 -> 10 Hz
+            168: [200000, 500000],        # WIND: 5 -> 2 Hz
+        }
+        stream_queue: List[int] = list(stream_ladder.keys())
+        stream_idx: Dict[int, int] = {mid: 0 for mid in stream_ladder}
+        stream_accepted: Set[int] = set()
+        inflight_msg_id: Optional[int] = None
+        inflight_sent_t = 0.0
+        reconfirm_sent = False
+        first_hb_t = 0.0
 
         # State machine sinkronisasi misi FC (non-blocking)
         sync_state = "idle"
@@ -287,29 +304,35 @@ class BridgeRuntime:
                     )
                     last_gcs_hb = now
 
-                # Minta stream 50 Hz untuk posisi & attitude agar viewer bergerak sehalus log viewer resmi
-                if veh_sysid and intervals_sent_count < 2 and (now - last_intervals_sent) >= 3.0:
-                    for msg_id, interval_us in (
-                        (33, 20000),  # GLOBAL_POSITION_INT 50 Hz
-                        (30, 20000),  # ATTITUDE 50 Hz
-                        (74, 50000),  # VFR_HUD 20 Hz
-                        (36, 50000),  # SERVO_OUTPUT_RAW 20 Hz
-                    ):
-                        conn.mav.command_long_send(
-                            veh_sysid,
-                            veh_compid,
-                            mavutil.mavlink.MAV_CMD_SET_MESSAGE_INTERVAL,
-                            0,
-                            float(msg_id),
-                            float(interval_us),
-                            0.0,
-                            0.0,
-                            0.0,
-                            0.0,
-                            0.0,
-                        )
-                    intervals_sent_count += 1
-                    last_intervals_sent = now
+                # Kirim permintaan interval pesan satu per satu dan tanggapi COMMAND_ACK (511)
+                if veh_sysid:
+                    if inflight_msg_id is not None and (now - inflight_sent_t) >= 0.4:
+                        inflight_msg_id = None
+                    if not reconfirm_sent and first_hb_t > 0.0 and (now - first_hb_t) >= 3.0 and inflight_msg_id is None and not stream_queue:
+                        reconfirm_sent = True
+                        for mid in stream_ladder:
+                            if mid not in stream_accepted:
+                                stream_queue.append(mid)
+                    if inflight_msg_id is None and stream_queue:
+                        mid = stream_queue.pop(0)
+                        idx = stream_idx.get(mid, 0)
+                        ladder = stream_ladder[mid]
+                        if idx < len(ladder):
+                            conn.mav.command_long_send(
+                                veh_sysid,
+                                veh_compid,
+                                mavutil.mavlink.MAV_CMD_SET_MESSAGE_INTERVAL,
+                                0,
+                                float(mid),
+                                float(ladder[idx]),
+                                0.0,
+                                0.0,
+                                0.0,
+                                0.0,
+                                0.0,
+                            )
+                            inflight_msg_id = mid
+                            inflight_sent_t = now
 
                 # Proses antrean PARAM_SET (DRP_LAT_HI/LO, DRP_LON_HI/LO, DRP_RESET, dll.)
                 if veh_sysid:
@@ -317,7 +340,7 @@ class BridgeRuntime:
                         to_delete = []
                         for pname, info in self._pending_params.items():
                             if (now - info["last_sent"]) >= 0.35:
-                                if info["attempts"] >= 8:
+                                if info["attempts"] >= 20:
                                     to_delete.append(pname)
                                     continue
                                 conn.mav.param_set_send(
@@ -361,19 +384,48 @@ class BridgeRuntime:
                         writer.write(raw, now)
 
                 if mtype == "HEARTBEAT" and int(msg.type) != mavutil.mavlink.MAV_TYPE_GCS:
-                    veh_sysid = int(msg.get_srcSystem())
-                    veh_compid = int(msg.get_srcComponent())
+                    new_sys = int(msg.get_srcSystem())
+                    new_comp = int(msg.get_srcComponent())
+                    if new_sys != veh_sysid:
+                        veh_sysid = new_sys
+                        veh_compid = new_comp
+                        first_hb_t = now
+                        stream_queue = list(stream_ladder.keys())
+                        stream_idx = {mid: 0 for mid in stream_ladder}
+                        stream_accepted.clear()
+                        inflight_msg_id = None
+                        reconfirm_sent = False
+                elif mtype == "COMMAND_ACK" and int(msg.command) == int(mavutil.mavlink.MAV_CMD_SET_MESSAGE_INTERVAL):
+                    if inflight_msg_id is not None:
+                        if int(msg.result) == int(mavutil.mavlink.MAV_RESULT_ACCEPTED):
+                            stream_accepted.add(inflight_msg_id)
+                        else:
+                            next_i = stream_idx.get(inflight_msg_id, 0) + 1
+                            if next_i < len(stream_ladder[inflight_msg_id]):
+                                stream_idx[inflight_msg_id] = next_i
+                                stream_queue.append(inflight_msg_id)
+                        inflight_msg_id = None
                 elif mtype == "HOME_POSITION":
+                    lat_i = int(msg.latitude)
+                    lon_i = int(msg.longitude)
+                    alt_m = float(msg.altitude) / 1000.0
                     home_obj = {
                         "seq": 0,
                         "frame": 0,
                         "command": 16,
-                        "lat_e7": int(msg.latitude),
-                        "lon_e7": int(msg.longitude),
-                        "alt_m": float(msg.altitude) / 1000.0,
+                        "lat_e7": lat_i,
+                        "lon_e7": lon_i,
+                        "alt_m": alt_m,
                     }
                     with self.lock:
-                        if self.mission_data.get("home") != home_obj:
+                        cur_h = self.mission_data.get("home") or {}
+                        cur_wps = self.mission_data.get("waypoints") or []
+                        moved = (
+                            abs(int(cur_h.get("lat_e7", 0)) - lat_i) > 50
+                            or abs(int(cur_h.get("lon_e7", 0)) - lon_i) > 50
+                            or abs(float(cur_h.get("alt_m", 0.0)) - alt_m) > 0.5
+                        )
+                        if not cur_wps and (not cur_h or moved):
                             self.mission_data["home"] = home_obj
                             self._metadata_dirty = True
                 elif mtype == "PARAM_VALUE":
@@ -647,14 +699,11 @@ async def cors_middleware(request: web.Request, handler: Any) -> web.StreamRespo
 
 RUNTIME_KEY = web.AppKey("runtime", BridgeRuntime)
 BROADCASTER_KEY = web.AppKey("broadcaster", asyncio.Task)
-HTTP_SESSION_KEY = web.AppKey("http_session", ClientSession)
-TILE_SEM_KEY = web.AppKey("tile_sem", asyncio.Semaphore)
 
 
 def build_app(runtime: BridgeRuntime) -> web.Application:
     app = web.Application(middlewares=[cors_middleware])
     app[RUNTIME_KEY] = runtime
-    app[TILE_SEM_KEY] = asyncio.Semaphore(6)
 
     async def handle_ws(request: web.Request) -> web.WebSocketResponse:
         ws = web.WebSocketResponse()
@@ -751,62 +800,6 @@ def build_app(runtime: BridgeRuntime) -> web.Application:
             }
         )
 
-    async def handle_tile(request: web.Request) -> web.Response:
-        layer = request.match_info["layer"]
-        if layer not in TILE_URLS:
-            return web.json_response({"ok": False, "error": "Layer peta tidak dikenal"}, status=400)
-        try:
-            z = int(request.match_info["z"])
-            x = int(request.match_info["x"])
-            y = int(request.match_info["y"])
-        except ValueError:
-            return web.json_response({"ok": False, "error": "Koordinat tile invalid"}, status=400)
-
-        max_idx = 1 << z
-        if not (0 <= z <= 19 and 0 <= x < max_idx and 0 <= y < max_idx):
-            return web.json_response({"ok": False, "error": "Indeks tile di luar batas"}, status=400)
-
-        cache_path = TILE_CACHE_DIR / layer / str(z) / str(x) / f"{y}.png"
-        if cache_path.exists() and cache_path.stat().st_size > 0:
-            data = await asyncio.to_thread(cache_path.read_bytes)
-            ctype = "image/jpeg" if data.startswith(b"\xff\xd8") else "image/png"
-            return web.Response(
-                body=data,
-                content_type=ctype,
-                headers={"Cache-Control": "public, max-age=604800"},
-            )
-
-        url = TILE_URLS[layer].format(z=z, x=x, y=y)
-        session = app.get(HTTP_SESSION_KEY)
-        if session is None:
-            return web.Response(status=503, text="HTTP session belum siap")
-
-        try:
-            async with app[TILE_SEM_KEY]:
-                async with session.get(url) as resp:
-                    if resp.status != 200:
-                        return web.Response(status=502, text=f"Upstream tile HTTP {resp.status}")
-                    data = await resp.read()
-        except Exception as exc:
-            return web.Response(status=502, text=f"Gagal mengambil tile: {exc}")
-
-        if not data:
-            return web.Response(status=502, text="Tile kosong")
-
-        def _save_atomic(path: Path, payload: bytes) -> None:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_suffix(".tmp")
-            tmp.write_bytes(payload)
-            tmp.replace(path)
-
-        await asyncio.to_thread(_save_atomic, cache_path, data)
-        ctype = "image/jpeg" if data.startswith(b"\xff\xd8") else "image/png"
-        return web.Response(
-            body=data,
-            content_type=ctype,
-            headers={"Cache-Control": "public, max-age=604800"},
-        )
-
     async def broadcaster_task(app_ref: web.Application) -> None:
         last_t = time.monotonic()
         try:
@@ -824,10 +817,6 @@ def build_app(runtime: BridgeRuntime) -> web.Application:
             pass
 
     async def on_startup(app_ref: web.Application) -> None:
-        app_ref[HTTP_SESSION_KEY] = ClientSession(
-            headers={"User-Agent": "KRTI-LELA-DropViewer/1.0 (+https://github.com/aryqnugroho/dropping-system)"},
-            timeout=ClientTimeout(total=10.0),
-        )
         app_ref[BROADCASTER_KEY] = asyncio.create_task(broadcaster_task(app_ref))
 
     async def on_cleanup(app_ref: web.Application) -> None:
@@ -835,9 +824,6 @@ def build_app(runtime: BridgeRuntime) -> web.Application:
         if task is not None:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
-        session = app_ref.get(HTTP_SESSION_KEY)
-        if session is not None and not session.closed:
-            await session.close()
         runtime.shutdown()
 
     app.router.add_get("/ws", handle_ws)
@@ -845,7 +831,7 @@ def build_app(runtime: BridgeRuntime) -> web.Application:
     app.router.add_get("/api/tlogs", handle_tlogs)
     app.router.add_get("/api/mission", handle_mission)
     app.router.add_get("/api/replay_timeline", handle_replay_timeline)
-    app.router.add_get("/api/tiles/{layer}/{z}/{x}/{y}.png", handle_tile)
+    setup_tile_proxy(app)
     app.router.add_post("/api/target", handle_set_target)
     app.router.add_post("/api/reset_drop", handle_reset_drop)
     app.router.add_post("/api/sync_mission", handle_sync_mission)

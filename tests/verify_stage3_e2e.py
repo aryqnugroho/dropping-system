@@ -16,7 +16,7 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from assets.convert_step import inspect_stl  # noqa: E402
 from bridge.server import BridgeRuntime, build_app, split_e7  # noqa: E402
-from bridge.tlog_io import load_tlog_timeline  # noqa: E402
+from bridge.tlog_io import apply_mavlink_message, load_tlog_timeline, make_empty_state  # noqa: E402
 from model.ref_model import PayloadParams, simulate_drop  # noqa: E402
 
 
@@ -85,9 +85,10 @@ def test_bridge_http_and_websocket_replay() -> None:
             assert st["mode"] == "replay"
             assert st["duration_s"] > 10.0
 
-            # Uji split_e7 & endpoint POST /api/target presisi 7 desimal
+            # Uji split_e7 & endpoint POST /api/target presisi 7 desimal (termasuk koma Indonesia & DMS)
             assert split_e7(-79765432) == (-7976, -5432)
             assert split_e7(1105691234) == (110569, 1234)
+            assert split_e7(-76179999) == (-7617, -9999)
             r_tgt = await client.post(
                 "/api/target",
                 json={"lat": "-7.9765432", "lon": "110.5691234", "alt_rel_home_m": 2.5},
@@ -98,6 +99,34 @@ def test_bridge_http_and_websocket_replay() -> None:
             assert tgt_json["target"]["lat_e7"] == -79765432
             assert tgt_json["target"]["lon_e7"] == 1105691234
             assert tgt_json["target"]["alt_rel_home_m"] == pytest.approx(2.5)
+
+            r_comma = await client.post(
+                "/api/target",
+                json={"lat": "-7,6179999", "lon": "112,8460063", "alt_rel_home_m": 0.0},
+            )
+            assert r_comma.status == 200
+            comma_json = await r_comma.json()
+            assert comma_json["target"]["lat_e7"] == -76179999
+            assert comma_json["target"]["lon_e7"] == 1128460063
+
+            r_dms = await client.post(
+                "/api/target",
+                json={"lat": "7°37'05.31\"S", "lon": "112°50'45.62\"E", "alt_rel_home_m": 0.0},
+            )
+            assert r_dms.status == 200
+            dms_json = await r_dms.json()
+            assert abs(dms_json["target"]["lat_e7"] - (-76181417)) <= 2
+            assert abs(dms_json["target"]["lon_e7"] - 1128460056) <= 2
+
+            r_logo = await client.get("/assets/logo-espyro-putih.png")
+            assert r_logo.status == 200
+            assert len(await r_logo.read()) > 1000
+
+            r_svg = await client.get("/assets/logo-espyro-putih.svg")
+            assert r_svg.status == 200
+            svg_txt = await r_svg.text()
+            assert 'viewBox="4.43 4 880 615"' in svg_txt
+            assert svg_txt.count("<path") == 4
 
             r_stl = await client.get("/assets/LELA.stl")
             assert r_stl.status == 200
@@ -136,3 +165,37 @@ def test_bridge_http_and_websocket_replay() -> None:
             await client.close()
 
     asyncio.run(_run())
+
+
+def test_wind_normalization_and_safety_configs() -> None:
+    """Verifikasi normalisasi arah angin 0..359, rate stream <= 40 Hz, dan aturan safety Lua > 30 m."""
+    state = make_empty_state()
+
+    class DummyWind:
+        def __init__(self, direction: float, speed: float) -> None:
+            self.direction = direction
+            self.speed = speed
+
+        def get_type(self) -> str:
+            return "WIND"
+
+    apply_mavlink_message(state, DummyWind(-90.1, 3.8))
+    assert state["wind_from_deg"] == pytest.approx(269.9, abs=1e-6)
+    apply_mavlink_message(state, DummyWind(-180.0, 0.0))
+    assert state["wind_from_deg"] == pytest.approx(180.0, abs=1e-6)
+
+    parm_txt = (REPO_ROOT / "sitl" / "lela_drop.parm").read_text(encoding="utf-8")
+    assert "SERIAL1_BAUD     921" in parm_txt
+    assert "SR1_EXTRA1      30" in parm_txt
+    assert "SR1_POSITION    30" in parm_txt
+
+    cfg_txt = (REPO_ROOT / "lua" / "modules" / "drop_config.lua").read_text(encoding="utf-8")
+    assert "min_alt_agl_m = 30.0" in cfg_txt
+    assert "min_alt_home_m = 30.0" in cfg_txt
+    assert "require_post_takeoff = true" in cfg_txt
+
+    lua_txt = (REPO_ROOT / "lua" / "drop_calc.lua").read_text(encoding="utf-8")
+    assert "takeoff_cleared" in lua_txt
+    assert "DRP_RHO" in lua_txt
+    assert "rel_xtk" in lua_txt
+    assert "set_servo_release(is_armed, alt_rel_home, h_agl, in_takeoff, takeoff_cleared)" in lua_txt

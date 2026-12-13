@@ -35,7 +35,9 @@ local M = {
     -- Syarat keselamatan & validasi approach lurus sebelum melepas paket
     gates = {
         plane_mode_auto = 10,
-        min_alt_agl_m = 25.0,
+        min_alt_agl_m = 30.0,
+        min_alt_home_m = 30.0,
+        require_post_takeoff = true,
         max_alt_agl_m = 150.0,
         min_groundspeed_ms = 8.0,
         max_crosstrack_m = 15.0,

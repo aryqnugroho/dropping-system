@@ -1,0 +1,176 @@
+{
+  "assets/convert_step.py": {
+    "mtime": 1796985672.9941404,
+    "seen": 1797174873.996971,
+    "ast_hash": "e7c7f4d17c5aaf19980ff1dbf5d3355b",
+    "semantic_hash": "e7c7f4d17c5aaf19980ff1dbf5d3355b"
+  },
+  "bridge/__init__.py": {
+    "mtime": 1796985697.5922253,
+    "seen": 1797174873.9969838,
+    "ast_hash": "baacc8f54f8b7519c79fecd1dc60877d",
+    "semantic_hash": "baacc8f54f8b7519c79fecd1dc60877d"
+  },
+  "bridge/server.py": {
+    "mtime": 1797165012.489401,
+    "seen": 1797174873.9969907,
+    "ast_hash": "6762da1fbf9d08dd97ab1aaec802ede4",
+    "semantic_hash": "6762da1fbf9d08dd97ab1aaec802ede4"
+  },
+  "bridge/tlog_io.py": {
+    "mtime": 1797163125.4448853,
+    "seen": 1797174873.9969962,
+    "ast_hash": "4717c0698b0b92393128ef374f2a45c8",
+    "semantic_hash": "4717c0698b0b92393128ef374f2a45c8"
+  },
+  "lua/drop_calc.lua": {
+    "mtime": 1797165012.100782,
+    "seen": 1797174873.9970016,
+    "ast_hash": "5aba6a36c66dfea1e4b27190866aa0b4",
+    "semantic_hash": "5aba6a36c66dfea1e4b27190866aa0b4"
+  },
+  "lua/modules/drop_config.lua": {
+    "mtime": 1797163101.2550707,
+    "seen": 1797174873.9970071,
+    "ast_hash": "18c7ecc87b263adddfadde22c2f4f101",
+    "semantic_hash": "18c7ecc87b263adddfadde22c2f4f101"
+  },
+  "model/__init__.py": {
+    "mtime": 1796985574.3248687,
+    "seen": 1797174873.997012,
+    "ast_hash": "94d6f7d757b9a92a47ccee59751ecad2",
+    "semantic_hash": "94d6f7d757b9a92a47ccee59751ecad2"
+  },
+  "model/ref_model.py": {
+    "mtime": 1796985574.624071,
+    "seen": 1797174873.997017,
+    "ast_hash": "bc4e6fb40fd6bc379a6e2731ab4276b0",
+    "semantic_hash": "bc4e6fb40fd6bc379a6e2731ab4276b0"
+  },
+  "sitl/setup_sitl.ps1": {
+    "mtime": 1796984905.7743566,
+    "seen": 1797174873.9970214,
+    "ast_hash": "2b72e48eae6597fef831ed60bb844a3a",
+    "semantic_hash": "2b72e48eae6597fef831ed60bb844a3a"
+  },
+  "sitl/upload_mission.py": {
+    "mtime": 1797165012.2935655,
+    "seen": 1797174873.9970255,
+    "ast_hash": "13a13222d564f4e72ebb92d29cd824dd",
+    "semantic_hash": "13a13222d564f4e72ebb92d29cd824dd"
+  },
+  "start.ps1": {
+    "mtime": 1797163839.5173936,
+    "seen": 1797174873.9970298,
+    "ast_hash": "c8407b9e6d4c4b28242c8159b66118a8",
+    "semantic_hash": "c8407b9e6d4c4b28242c8159b66118a8"
+  },
+  "start.sh": {
+    "mtime": 1797163839.7388146,
+    "seen": 1797174873.9970343,
+    "ast_hash": "0984ee369ba8ffbc77baffbc4a69f7e3",
+    "semantic_hash": "0984ee369ba8ffbc77baffbc4a69f7e3"
+  },
+  "tests/test_ref_model.py": {
+    "mtime": 1796985576.619412,
+    "seen": 1797174873.9970386,
+    "ast_hash": "a431e2d582565583ead4c5d159252387",
+    "semantic_hash": "a431e2d582565583ead4c5d159252387"
+  },
+  "tests/test_viewer_math.mjs": {
+    "mtime": 1796986234.9367237,
+    "seen": 1797174873.9970427,
+    "ast_hash": "7570f85a25582883795ddaa67440a646",
+    "semantic_hash": "7570f85a25582883795ddaa67440a646"
+  },
+  "tests/verify_stage1_sitl.py": {
+    "mtime": 1797163840.3491638,
+    "seen": 1797174873.9970465,
+    "ast_hash": "0d501552573546ff273585000a93915b",
+    "semantic_hash": "0d501552573546ff273585000a93915b"
+  },
+  "tests/verify_stage2_sitl_drop.py": {
+    "mtime": 1797163840.6533463,
+    "seen": 1797174873.9970503,
+    "ast_hash": "4770ee8a54a5640c4ff9b31be7c8d78a",
+    "semantic_hash": "4770ee8a54a5640c4ff9b31be7c8d78a"
+  },
+  "tests/verify_stage3_e2e.py": {
+    "mtime": 1797173257.7614765,
+    "seen": 1797174873.9970534,
+    "ast_hash": "599cea394938ac41cb0c7262047fcb9c",
+    "semantic_hash": "599cea394938ac41cb0c7262047fcb9c"
+  },
+  "viewer/package.json": {
+    "mtime": 1796985713.759678,
+    "seen": 1797174873.997057,
+    "ast_hash": "adf527cb38e5ae01e316d83d8aba1854",
+    "semantic_hash": "adf527cb38e5ae01e316d83d8aba1854"
+  },
+  "viewer/public/viewer_config.json": {
+    "mtime": 1797163849.582999,
+    "seen": 1797174873.9970608,
+    "ast_hash": "3fbe350d54c6c9f7cc2ebf9b43244d28",
+    "semantic_hash": "3fbe350d54c6c9f7cc2ebf9b43244d28"
+  },
+  "viewer/src/coords.js": {
+    "mtime": 1797161774.2905905,
+    "seen": 1797174873.9970644,
+    "ast_hash": "c8c6ddde2d0f5d15fe96757504c7fac3",
+    "semantic_hash": "c8c6ddde2d0f5d15fe96757504c7fac3"
+  },
+  "viewer/src/main.js": {
+    "mtime": 1797165159.7113218,
+    "seen": 1797174873.997068,
+    "ast_hash": "559556ca381368f7532801e75011aaa0",
+    "semantic_hash": "559556ca381368f7532801e75011aaa0"
+  },
+  "viewer/src/physics.js": {
+    "mtime": 1797161774.7999785,
+    "seen": 1797174873.9970722,
+    "ast_hash": "7a34793d188edc63e63d72b3f48b2a92",
+    "semantic_hash": "7a34793d188edc63e63d72b3f48b2a92"
+  },
+  "viewer/src/scene.js": {
+    "mtime": 1797165090.520145,
+    "seen": 1797174873.9970763,
+    "ast_hash": "48b28d1c8e31051d506d22f463850b2c",
+    "semantic_hash": "48b28d1c8e31051d506d22f463850b2c"
+  },
+  "viewer/vite.config.js": {
+    "mtime": 1796985714.2209604,
+    "seen": 1797174873.9970796,
+    "ast_hash": "b9402aa6c4b398954bf750d379cac7a1",
+    "semantic_hash": "b9402aa6c4b398954bf750d379cac7a1"
+  },
+  "README.md": {
+    "mtime": 1797164254.476936,
+    "seen": 1797174873.9970827,
+    "ast_hash": "7e42f6c7fa8608fd0b9ef7dcb658d35d",
+    "semantic_hash": "7e42f6c7fa8608fd0b9ef7dcb658d35d"
+  },
+  "requirements.txt": {
+    "mtime": 1796984785.0824766,
+    "seen": 1797174873.997086,
+    "ast_hash": "cdbd52a06e1d4544e870cb6c6163a6d4",
+    "semantic_hash": "cdbd52a06e1d4544e870cb6c6163a6d4"
+  },
+  "viewer/index.html": {
+    "mtime": 1797173255.9472516,
+    "seen": 1797174873.9970894,
+    "ast_hash": "0e81e7fa74f2b715b0e7e200dcfd34db",
+    "semantic_hash": "0e81e7fa74f2b715b0e7e200dcfd34db"
+  },
+  "assets/logo-espyro-putih.png": {
+    "mtime": 1797171363.7051883,
+    "seen": 1797174873.9970927,
+    "ast_hash": "4cef44c96b3e29368591eb9c7fa93d32",
+    "semantic_hash": "4cef44c96b3e29368591eb9c7fa93d32"
+  },
+  "assets/logo-espyro-putih.svg": {
+    "mtime": 1797173281.6287572,
+    "seen": 1797174873.9970956,
+    "ast_hash": "92552c8770fa360c66f23ec731d57edf",
+    "semantic_hash": "92552c8770fa360c66f23ec731d57edf"
+  }
+}

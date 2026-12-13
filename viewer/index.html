@@ -3,19 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>KRTI LELA — 3D Payload Drop Ground Control</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/logo-espyro-putih.svg" />
+  <title>ESPYRO Ground Viewer — 3D Payload Drop Simulation</title>
 </head>
 <body>
   <div id="app">
     <header class="topbar">
       <div class="brand">
-        <div class="brand-mark" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 2L14.5 9.5L22 12.5L22 14.5L14.5 13L14.5 18.5L17.5 20.5L17.5 22L12 20.5L6.5 22L6.5 20.5L9.5 18.5L9.5 13L2 14.5L2 12.5L9.5 9.5L12 2Z" />
-          </svg>
-        </div>
+        <img src="/assets/logo-espyro-putih.svg" alt="Logo ESPYRO" class="brand-logo" />
         <div class="brand-copy">
-          <h1 class="brand-title">KRTI LELA Ground Viewer</h1>
+          <h1 class="brand-title">ESPYRO Ground Viewer</h1>
           <div class="brand-sub" id="payload-spec">0.50 kg | 14.5×7.0×6.5 cm | Cd=1.05</div>
         </div>
       </div>
@@ -40,8 +37,8 @@
         </div>
 
         <div class="seg-group" role="group" aria-label="Lapisan Peta">
-          <button type="button" class="seg-btn active" data-map="osm">OSM</button>
-          <button type="button" class="seg-btn" data-map="satellite">Satelit</button>
+          <button type="button" class="seg-btn active" data-map="satellite">Satelit</button>
+          <button type="button" class="seg-btn" data-map="osm">OSM</button>
           <button type="button" class="seg-btn" data-map="grid">Grid</button>
         </div>
 
@@ -200,11 +197,12 @@
         <div id="viewport"></div>
         <div class="viewport-legend" aria-label="Legenda penanda 3D">
           <span class="leg-item"><i class="swatch" style="background:#2f81f7"></i>Jejak UAV</span>
+          <span class="leg-item"><i class="swatch" style="background:#38bdf8"></i>Vektor Angin / Hidung</span>
           <span class="leg-item"><i class="swatch" style="background:#eceef2"></i>Titik Lepas</span>
           <span class="leg-item"><i class="swatch" style="background:#d29922"></i>Prediksi / Impact</span>
           <span class="leg-item"><i class="swatch" style="background:#e5534b"></i>Target Drop</span>
         </div>
-        <div id="map-attrib" class="viewport-attrib">© OpenStreetMap contributors</div>
+        <div id="map-attrib" class="viewport-attrib">© Esri World Imagery</div>
       </section>
 
       <aside class="rail rail-right" id="rail-right" aria-label="Panel Target Drop dan Log GCS">
@@ -216,11 +214,11 @@
             <div class="form-grid-2">
               <label class="field">
                 <span>Latitude (deg)</span>
-                <input id="tgt-lat" type="text" value="-7.6181431" required spellcheck="false" autocomplete="off" />
+                <input id="tgt-lat" type="text" value="-7.6181431" placeholder="-7.6181431 atau -7,6181431" required spellcheck="false" autocomplete="off" />
               </label>
               <label class="field">
                 <span>Longitude (deg)</span>
-                <input id="tgt-lon" type="text" value="112.8505379" required spellcheck="false" autocomplete="off" />
+                <input id="tgt-lon" type="text" value="112.8505379" placeholder="112.8505379" required spellcheck="false" autocomplete="off" />
               </label>
             </div>
             <label class="field">

@@ -7,6 +7,7 @@ import asyncio
 from bisect import bisect_right
 from datetime import datetime
 import json
+import math
 from pathlib import Path
 import sys
 import threading
@@ -123,6 +124,8 @@ class BridgeRuntime:
         self.live_texts: List[str] = []
         self.live_t0: Optional[float] = None
         self.live_packets = 0
+        self.live_seq = 0
+        self._last_sent_live_seq = -1
         self.recording_file: Optional[str] = None
 
         self._metadata_dirty = False
@@ -135,6 +138,7 @@ class BridgeRuntime:
         self.replay_time_s = 0.0
         self.replay_speed = 1.0
         self.last_replay_sent_idx = -1
+        self._last_sent_replay_t = -1.0
 
         self._stop_event = threading.Event()
         self._mav_thread: Optional[threading.Thread] = None
@@ -163,6 +167,7 @@ class BridgeRuntime:
         self.replay_time_s = 0.0
         self.replay_playing = True
         self.last_replay_sent_idx = -1
+        self._last_sent_replay_t = -1.0
 
     def _start_live_reader(self) -> None:
         if self._mav_thread is not None and self._mav_thread.is_alive():
@@ -395,6 +400,7 @@ class BridgeRuntime:
                         self.live_t0 = now
                     self.live_state["t_rel_s"] = round(now - self.live_t0, 3)
                     self.live_packets += 1
+                    self.live_seq += 1
                     txt = apply_mavlink_message(self.live_state, msg, text_asm)
                     if txt is not None:
                         self.live_texts.append(txt)
@@ -432,6 +438,9 @@ class BridgeRuntime:
             with self.lock:
                 if self.live_state["lat_e7"] == 0 and not self.live_texts:
                     return None
+                if self.live_seq == self._last_sent_live_seq and not self.live_texts:
+                    return None
+                self._last_sent_live_seq = self.live_seq
                 frame = dict(self.live_state)
                 frame["drop"] = dict(self.live_state["drop"])
                 frame["status_texts"] = list(self.live_texts)
@@ -448,17 +457,60 @@ class BridgeRuntime:
             )
             if self.replay_time_s >= self.timeline.duration_s:
                 self.replay_playing = False
+        elif dt_wall_s > 0.0 and abs(self.replay_time_s - self._last_sent_replay_t) < 1e-6:
+            return None
+
+        self._last_sent_replay_t = self.replay_time_s
 
         idx = bisect_right(self.timeline_times, self.replay_time_s) - 1
         idx = max(0, min(idx, len(self.timeline.frames) - 1))
-        frame = dict(self.timeline.frames[idx])
+        f0 = self.timeline.frames[idx]
+        frame = dict(f0)
+        frame["drop"] = dict(f0.get("drop", {}))
+
+        if idx < len(self.timeline.frames) - 1:
+            f1 = self.timeline.frames[idx + 1]
+            dt_span = f1["t_rel_s"] - f0["t_rel_s"]
+            if dt_span > 1e-6:
+                alpha = max(0.0, min(1.0, (self.replay_time_s - f0["t_rel_s"]) / dt_span))
+                if f0["lat_e7"] != 0 and f1["lat_e7"] != 0:
+                    frame["lat_e7"] = int(round(f0["lat_e7"] + alpha * (f1["lat_e7"] - f0["lat_e7"])))
+                    frame["lon_e7"] = int(round(f0["lon_e7"] + alpha * (f1["lon_e7"] - f0["lon_e7"])))
+                for key in (
+                    "alt_msl_m",
+                    "alt_agl_m",
+                    "vn",
+                    "ve",
+                    "vd",
+                    "airspeed",
+                    "groundspeed",
+                    "roll",
+                    "pitch",
+                ):
+                    v0 = float(f0.get(key, 0.0))
+                    v1 = float(f1.get(key, 0.0))
+                    frame[key] = v0 + alpha * (v1 - v0)
+
+                # Shortest-arc angular interpolation for yaw (rad) and heading (deg)
+                dyaw = math.atan2(
+                    math.sin(float(f1.get("yaw", 0.0)) - float(f0.get("yaw", 0.0))),
+                    math.cos(float(f1.get("yaw", 0.0)) - float(f0.get("yaw", 0.0))),
+                )
+                frame["yaw"] = float(f0.get("yaw", 0.0)) + alpha * dyaw
+
+                hdg0 = float(f0.get("heading_deg", 0.0))
+                hdg1 = float(f1.get("heading_deg", 0.0))
+                dhdg = ((hdg1 - hdg0 + 540.0) % 360.0) - 180.0
+                frame["heading_deg"] = (hdg0 + alpha * dhdg) % 360.0
+
+        frame["t_rel_s"] = round(self.replay_time_s, 3)
 
         texts: List[str] = []
         if idx > self.last_replay_sent_idx and self.last_replay_sent_idx >= 0:
             for j in range(self.last_replay_sent_idx + 1, idx + 1):
                 texts.extend(self.timeline.frames[j].get("status_texts", []))
         elif self.last_replay_sent_idx < 0:
-            texts.extend(frame.get("status_texts", []))
+            texts.extend(f0.get("status_texts", []))
         self.last_replay_sent_idx = idx
         frame["status_texts"] = texts
 
@@ -478,6 +530,7 @@ class BridgeRuntime:
             target_mode = cmd.get("mode", "replay")
             if target_mode == "live":
                 self.mode = "live"
+                self._last_sent_live_seq = -1
                 with self.lock:
                     self.mission_data = {"home": dict(DEFAULT_HOME), "waypoints": []}
                 self._start_live_reader()
@@ -640,7 +693,7 @@ def build_app(runtime: BridgeRuntime) -> web.Application:
         last_t = time.monotonic()
         try:
             while True:
-                await asyncio.sleep(0.05)  # 20 Hz
+                await asyncio.sleep(1.0 / 30.0)  # 30 Hz
                 now = time.monotonic()
                 dt = now - last_t
                 last_t = now

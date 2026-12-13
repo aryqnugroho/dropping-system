@@ -27,7 +27,10 @@ export function degE7ToNED(latE7, lonE7, altAglM, originLatE7, originLonE7) {
   return { n, e, d };
 }
 
-export function nedToThree(n, e, d) {
+export function nedToThree(n, e, d, out = null) {
+  if (out) {
+    return out.set(e, -d, -n);
+  }
   return new THREE.Vector3(e, -d, -n);
 }
 
@@ -46,9 +49,12 @@ const _rThree = new THREE.Matrix4();
  * Konversi sudut Euler NED (roll, pitch, yaw dalam radian, urutan ZYX intrinsik)
  * menjadi THREE.Quaternion di frame Three.js melalui transformasi kesamaan M * R_ned * M^T.
  */
-export function nedEulerToThreeQuaternion(rollRad, pitchRad, yawRad) {
+export function nedEulerToThreeQuaternion(rollRad, pitchRad, yawRad, out = null) {
   _euler.set(rollRad, pitchRad, yawRad, "ZYX");
   _rNed.makeRotationFromEuler(_euler);
   _rThree.copy(_M).multiply(_rNed).multiply(_MT);
+  if (out) {
+    return out.setFromRotationMatrix(_rThree);
+  }
   return new THREE.Quaternion().setFromRotationMatrix(_rThree);
 }

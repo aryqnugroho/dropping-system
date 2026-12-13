@@ -16,25 +16,34 @@ function makeRingMesh(innerR, outerR, color, opacity = 0.85) {
   return new THREE.Mesh(geo, mat);
 }
 
-function makeTextSprite(text, color = "#cbd5e1", scale = 18) {
+function makeTextSprite(text, color = "#eceef2", scale = 14) {
   const canvas = document.createElement("canvas");
   canvas.width = 256;
-  canvas.height = 96;
+  canvas.height = 80;
   const ctx = canvas.getContext("2d");
-  ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+  ctx.fillStyle = "rgba(22, 24, 28, 0.88)";
+  ctx.strokeStyle = "rgba(56, 62, 74, 0.9)";
+  ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.roundRect(8, 12, 240, 72, 14);
+  ctx.roundRect(6, 10, 244, 60, 10);
   ctx.fill();
-  ctx.font = "bold 36px Bahnschrift, Segoe UI, sans-serif";
+  ctx.stroke();
+
+  ctx.font = '600 30px "Public Sans", "Segoe UI", system-ui, sans-serif';
   ctx.fillStyle = color;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(text, 128, 48);
+  ctx.fillText(text, 128, 41);
 
   const tex = new THREE.CanvasTexture(canvas);
-  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+  tex.minFilter = THREE.LinearFilter;
+  const mat = new THREE.SpriteMaterial({
+    map: tex,
+    transparent: true,
+    depthTest: false
+  });
   const sprite = new THREE.Sprite(mat);
-  sprite.scale.set(scale * 2.2, scale * 0.82, 1);
+  sprite.scale.set(scale * 2.1, scale * 0.66, 1);
   return sprite;
 }
 
@@ -48,92 +57,140 @@ export class DropScene3D {
     this.trueScale = false;
     this.cameraMode = "orbit";
 
-    this.trailPoints = [];
-    this.maxTrailPoints = 2500;
+    this.playbackMode = "live";
+    this.replayPlaying = true;
+    this.replaySpeed = 1.0;
+    this.liveSimRate = 1.0;
+
+    this.maxTrailPoints = 3000;
+    this.trailCount = 0;
     this.dropEvent = null;
     this.lastServo8 = 1100;
-    this.lastT = 0;
+    this.lastFrameT = 0;
+    this.lastFrameWallMs = 0;
+    this.lastSamplePerfMs = 0;
+    this.renderSimTimeS = 0;
+    this.hasTelemetry = false;
+    this._snapNextPose = true;
+    this._lastFrameSpeed = 0;
+    this._lastFrameVd = 0;
+
+    // Pre-allocated state & scratch vectors (zero per-frame GC)
+    this.targetPos = new THREE.Vector3();
+    this.targetVel = new THREE.Vector3();
+    this.targetQuat = new THREE.Quaternion();
+    this.renderPos = new THREE.Vector3();
+    this.renderQuat = new THREE.Quaternion();
+    this._predPos = new THREE.Vector3();
+    this._chaseOffset = new THREE.Vector3(0, 13, 38);
+    this._chaseDesired = new THREE.Vector3();
+    this._windDir = new THREE.Vector3(1, 0, 0);
+    this._tmpAcNed = { n: 0, e: 0, d: 0 };
+
+    this._lastAnimMs = 0;
+    this._fpsEma = 0;
+    this._lastPerfEmitMs = 0;
+    this.onPerfStats = null;
 
     this._initScene();
     this._initEnvironment();
     this._initDynamicMarkers();
     this._loadAircraftModel();
-    this._animate();
+    this._setupResizeObserver();
+    this._rafId = requestAnimationFrame((t) => this._animate(t));
   }
 
   _initScene() {
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color("#0b1220");
-    this.scene.fog = new THREE.FogExp2("#0b1220", 0.00045);
+    this.scene.background = new THREE.Color("#111316");
+    this.scene.fog = new THREE.FogExp2("#111316", 0.00038);
 
     const w = this.container.clientWidth || 1280;
     const h = this.container.clientHeight || 720;
-    this.camera = new THREE.PerspectiveCamera(52, w / h, 0.5, 6000);
+    this.camera = new THREE.PerspectiveCamera(50, w / h, 0.5, 6000);
     this.camera.position.set(420, 180, 260);
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: "high-performance",
+      stencil: false
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.setSize(w, h);
-    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.enabled = false;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
     this.container.appendChild(this.renderer.domElement);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
-    this.controls.dampingFactor = 0.08;
+    this.controls.dampingFactor = 0.09;
     this.controls.maxPolarAngle = Math.PI * 0.495;
     this.controls.target.set(350, 20, 0);
 
     window.addEventListener("resize", () => this.resize());
   }
 
+  _setupResizeObserver() {
+    if (typeof ResizeObserver === "undefined") return;
+    this._resizeObs = new ResizeObserver(() => this.resize());
+    this._resizeObs.observe(this.container);
+  }
+
   resize() {
     const w = this.container.clientWidth || 1280;
     const h = this.container.clientHeight || 720;
+    if (w <= 0 || h <= 0) return;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
   }
 
+  _clearGroup(group) {
+    while (group.children.length > 0) {
+      const child = group.children[0];
+      group.remove(child);
+      if (child.geometry) child.geometry.dispose();
+      if (child.material) {
+        if (child.material.map) child.material.map.dispose();
+        child.material.dispose();
+      }
+    }
+  }
+
   _initEnvironment() {
-    const hemi = new THREE.HemisphereLight("#bae6fd", "#1e293b", 1.15);
+    const hemi = new THREE.HemisphereLight("#dbeafe", "#1c1f24", 1.25);
     this.scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight("#fffbeb", 1.55);
-    sun.position.set(350, 550, -250);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
-    sun.shadow.camera.near = 50;
-    sun.shadow.camera.far = 1600;
-    const d = 700;
-    sun.shadow.camera.left = -d;
-    sun.shadow.camera.right = d;
-    sun.shadow.camera.top = d;
-    sun.shadow.camera.bottom = -d;
+    const sun = new THREE.DirectionalLight("#fff7ed", 1.5);
+    sun.position.set(360, 520, -240);
     this.scene.add(sun);
+
+    const rim = new THREE.DirectionalLight("#93c5fd", 0.45);
+    rim.position.set(-280, 180, 320);
+    this.scene.add(rim);
 
     const groundGeo = new THREE.PlaneGeometry(3600, 3600);
     groundGeo.rotateX(-Math.PI / 2);
     const groundMat = new THREE.MeshStandardMaterial({
-      color: "#111a2e",
-      roughness: 0.95,
-      metalness: 0.05
+      color: "#16191f",
+      roughness: 0.96,
+      metalness: 0.04
     });
     const ground = new THREE.Mesh(groundGeo, groundMat);
     ground.position.set(250, -0.05, -150);
-    ground.receiveShadow = true;
     this.scene.add(ground);
 
-    const grid = new THREE.GridHelper(2400, 60, "#334155", "#1e293b");
+    const grid = new THREE.GridHelper(2400, 60, "#2c323d", "#1d2129");
     grid.position.set(250, 0, -150);
     this.scene.add(grid);
 
-    // Label arah mata angin di perimeter
-    const northLbl = makeTextSprite("N (Utara)", "#38bdf8", 16);
-    northLbl.position.set(250, 12, -950);
+    const northLbl = makeTextSprite("N (Utara)", "#98a0ad", 14);
+    northLbl.position.set(250, 10, -950);
     this.scene.add(northLbl);
 
-    const eastLbl = makeTextSprite("E (Timur)", "#34d399", 16);
-    eastLbl.position.set(1150, 12, -150);
+    const eastLbl = makeTextSprite("E (Timur)", "#98a0ad", 14);
+    eastLbl.position.set(1150, 10, -150);
     this.scene.add(eastLbl);
 
     this.missionGroup = new THREE.Group();
@@ -144,62 +201,97 @@ export class DropScene3D {
   }
 
   _initDynamicMarkers() {
-    // Aircraft group (attitude diterapkan di sini)
+    // Aircraft group (smooth interpolated pose)
     this.aircraftGroup = new THREE.Group();
     this.aircraftVisualGroup = new THREE.Group();
     this.aircraftGroup.add(this.aircraftVisualGroup);
     this.scene.add(this.aircraftGroup);
 
-    // Garis proyeksi vertikal pesawat ke tanah
-    const dropStemGeo = new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(0, -1, 0)
-    ]);
-    this.aircraftStem = new THREE.Line(
-      dropStemGeo,
-      new THREE.LineDashedMaterial({ color: "#475569", dashSize: 3, gapSize: 3 })
+    // Lightweight analytical ground shadow marker (replaces costly 2048px ShadowMap)
+    this.groundShadowGroup = new THREE.Group();
+    const shadowDisc = new THREE.Mesh(
+      new THREE.CircleGeometry(2.2, 24),
+      new THREE.MeshBasicMaterial({
+        color: "#090b0d",
+        transparent: true,
+        opacity: 0.52,
+        depthWrite: false
+      })
     );
+    shadowDisc.rotation.x = -Math.PI / 2;
+    const shadowRing = makeRingMesh(2.25, 2.55, "#2f81f7", 0.35);
+    this.groundShadowGroup.add(shadowDisc, shadowRing);
+    this.groundShadowGroup.position.set(0, 0.06, 0);
+    this.groundShadowGroup.visible = false;
+    this.scene.add(this.groundShadowGroup);
+
+    // Garis proyeksi vertikal pesawat ke tanah (pre-allocated 2-vertex DynamicDrawUsage)
+    this.stemPositions = new Float32Array(6);
+    this.stemAttr = new THREE.BufferAttribute(this.stemPositions, 3);
+    this.stemAttr.setUsage(THREE.DynamicDrawUsage);
+    const stemGeo = new THREE.BufferGeometry();
+    stemGeo.setAttribute("position", this.stemAttr);
+    this.aircraftStem = new THREE.Line(
+      stemGeo,
+      new THREE.LineBasicMaterial({ color: "#475569", transparent: true, opacity: 0.55 })
+    );
+    this.aircraftStem.frustumCulled = false;
+    this.aircraftStem.visible = false;
     this.scene.add(this.aircraftStem);
 
-    // Jejak lintasan pesawat
+    // Jejak lintasan pesawat (pre-allocated Float32Array ring buffer)
+    this.trailPositions = new Float32Array(this.maxTrailPoints * 3);
+    this.trailAttr = new THREE.BufferAttribute(this.trailPositions, 3);
+    this.trailAttr.setUsage(THREE.DynamicDrawUsage);
     this.trailGeo = new THREE.BufferGeometry();
+    this.trailGeo.setAttribute("position", this.trailAttr);
+    this.trailGeo.setDrawRange(0, 0);
     this.trailLine = new THREE.Line(
       this.trailGeo,
-      new THREE.LineBasicMaterial({ color: "#38bdf8", transparent: true, opacity: 0.9 })
+      new THREE.LineBasicMaterial({ color: "#2f81f7", transparent: true, opacity: 0.9 })
     );
+    this.trailLine.frustumCulled = false;
     this.scene.add(this.trailLine);
 
-    // Panah vektor angin 3D
+    // Panah vektor angin 3D di dekat pesawat
     this.windArrow = new THREE.ArrowHelper(
       new THREE.Vector3(1, 0, 0),
       new THREE.Vector3(0, 70, 0),
       15,
-      0x22d3ee,
-      4,
-      2.2
+      0x7dd3fc,
+      3.8,
+      2.0
     );
     this.windArrow.visible = false;
     this.scene.add(this.windArrow);
 
-    // Penanda titik lepas optimal hasil hitung Lua
+    // Penanda titik lepas optimal hasil hitung Lua (putih-perak teknis)
     this.releaseGroup = new THREE.Group();
     const relMesh = new THREE.Mesh(
-      new THREE.OctahedronGeometry(2.6, 0),
-      new THREE.MeshStandardMaterial({ color: "#06b6d4", emissive: "#0891b2", emissiveIntensity: 0.7 })
+      new THREE.OctahedronGeometry(2.5, 0),
+      new THREE.MeshStandardMaterial({
+        color: "#eceef2",
+        emissive: "#2f81f7",
+        emissiveIntensity: 0.35,
+        roughness: 0.3
+      })
     );
     this.releaseGroup.add(relMesh);
-    const relPole = new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, -1, 0)]),
-      new THREE.LineBasicMaterial({ color: "#06b6d4", transparent: true, opacity: 0.55 })
+    const relPoleGeo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(0, -1, 0)
+    ]);
+    this.releasePole = new THREE.Line(
+      relPoleGeo,
+      new THREE.LineBasicMaterial({ color: "#98a0ad", transparent: true, opacity: 0.55 })
     );
-    this.releasePole = relPole;
-    this.releaseGroup.add(relPole);
+    this.releaseGroup.add(this.releasePole);
     this.releaseGroup.visible = false;
     this.scene.add(this.releaseGroup);
 
     // Cincin prediksi titik jatuh dari Lua (amber)
-    this.predImpactRing = makeRingMesh(1.2, 2.2, "#f59e0b", 0.95);
-    this.predImpactRing.position.y = 0.15;
+    this.predImpactRing = makeRingMesh(1.2, 2.2, "#d29922", 0.95);
+    this.predImpactRing.position.y = 0.16;
     this.predImpactRing.visible = false;
     this.scene.add(this.predImpactRing);
 
@@ -207,44 +299,59 @@ export class DropScene3D {
     const p = this.config.payload;
     const boxGeo = new THREE.BoxGeometry(p.length_m, p.height_m, p.width_m);
     const boxMat = new THREE.MeshStandardMaterial({
-      color: "#f97316",
-      emissive: "#9a3412",
+      color: "#e5a00d",
+      emissive: "#7c4a03",
       emissiveIntensity: 0.35,
-      roughness: 0.4
+      roughness: 0.38
     });
     this.payloadMesh = new THREE.Mesh(boxGeo, boxMat);
-    this.payloadMesh.castShadow = true;
     const ps = p.visualScale || 8.0;
     this.payloadMesh.scale.setScalar(ps);
     this.payloadMesh.visible = false;
     this.scene.add(this.payloadMesh);
 
-    // Kurva lintasan jatuh paket
+    // Kurva lintasan jatuh paket (pre-allocated buffer)
+    this.maxDropArcPoints = 1600;
+    this.dropArcPositions = new Float32Array(this.maxDropArcPoints * 3);
+    this.dropArcAttr = new THREE.BufferAttribute(this.dropArcPositions, 3);
+    this.dropArcAttr.setUsage(THREE.DynamicDrawUsage);
     this.dropArcGeo = new THREE.BufferGeometry();
+    this.dropArcGeo.setAttribute("position", this.dropArcAttr);
+    this.dropArcGeo.setDrawRange(0, 0);
     this.dropArcLine = new THREE.Line(
       this.dropArcGeo,
-      new THREE.LineBasicMaterial({ color: "#fb923c", transparent: true, opacity: 0.95 })
+      new THREE.LineBasicMaterial({ color: "#e5a00d", transparent: true, opacity: 0.9 })
     );
+    this.dropArcLine.frustumCulled = false;
     this.dropArcLine.visible = false;
     this.scene.add(this.dropArcLine);
 
-    // Pin titik jatuh simulasi aktual (magenta) + garis miss distance ke target
+    // Pin titik jatuh simulasi aktual (gold-amber) + garis miss distance ke target
     this.simImpactGroup = new THREE.Group();
     const impPin = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.4, 1.4, 4.5, 16),
-      new THREE.MeshStandardMaterial({ color: "#ec4899", emissive: "#be185d", emissiveIntensity: 0.6 })
+      new THREE.CylinderGeometry(0.35, 1.3, 4.4, 16),
+      new THREE.MeshStandardMaterial({
+        color: "#f0b429",
+        emissive: "#92400e",
+        emissiveIntensity: 0.45
+      })
     );
-    impPin.position.y = 2.25;
+    impPin.position.y = 2.2;
     this.simImpactGroup.add(impPin);
-    this.simImpactGroup.add(makeRingMesh(1.4, 2.5, "#ec4899", 0.9));
+    this.simImpactGroup.add(makeRingMesh(1.4, 2.4, "#f0b429", 0.9));
     this.simImpactGroup.visible = false;
     this.scene.add(this.simImpactGroup);
 
+    this.missLinePositions = new Float32Array(6);
+    this.missLineAttr = new THREE.BufferAttribute(this.missLinePositions, 3);
+    this.missLineAttr.setUsage(THREE.DynamicDrawUsage);
     this.missLineGeo = new THREE.BufferGeometry();
+    this.missLineGeo.setAttribute("position", this.missLineAttr);
     this.missLine = new THREE.Line(
       this.missLineGeo,
-      new THREE.LineBasicMaterial({ color: "#f43f5e" })
+      new THREE.LineBasicMaterial({ color: "#e5534b" })
     );
+    this.missLine.frustumCulled = false;
     this.missLine.visible = false;
     this.scene.add(this.missLine);
   }
@@ -257,12 +364,11 @@ export class DropScene3D {
       (geometry) => {
         geometry.computeVertexNormals();
         const mat = new THREE.MeshStandardMaterial({
-          color: ac.color || "#e2e8f0",
-          metalness: 0.25,
-          roughness: 0.45
+          color: "#e6e9ef",
+          metalness: 0.2,
+          roughness: 0.42
         });
         const mesh = new THREE.Mesh(geometry, mat);
-        mesh.castShadow = true;
 
         const [cx, cy, cz] = ac.cgOffsetMm || [0, 0, 0];
         geometry.translate(-cx, -cy, -cz);
@@ -279,13 +385,13 @@ export class DropScene3D {
 
         // Lampu navigasi ujung sayap (kiri merah, kanan hijau)
         const navL = new THREE.Mesh(
-          new THREE.SphereGeometry(0.06, 12, 12),
-          new THREE.MeshBasicMaterial({ color: "#ef4444" })
+          new THREE.SphereGeometry(0.055, 10, 10),
+          new THREE.MeshBasicMaterial({ color: "#e5534b" })
         );
         navL.position.set(-1.01, 0.02, 0.05);
         const navR = new THREE.Mesh(
-          new THREE.SphereGeometry(0.06, 12, 12),
-          new THREE.MeshBasicMaterial({ color: "#22c55e" })
+          new THREE.SphereGeometry(0.055, 10, 10),
+          new THREE.MeshBasicMaterial({ color: "#2ea043" })
         );
         navR.position.set(1.01, 0.02, 0.05);
 
@@ -297,13 +403,44 @@ export class DropScene3D {
         console.error("Gagal memuat STL pesawat:", err);
         const fallback = new THREE.Mesh(
           new THREE.ConeGeometry(0.45, 1.8, 8),
-          new THREE.MeshStandardMaterial({ color: "#38bdf8" })
+          new THREE.MeshStandardMaterial({ color: "#2f81f7" })
         );
         fallback.rotation.x = -Math.PI / 2;
         this.aircraftVisualGroup.add(fallback);
         this.applyVisualScale();
       }
     );
+  }
+
+  _appendTrailPoint(pos) {
+    if (this.trailCount > 0) {
+      const idx = (this.trailCount - 1) * 3;
+      const dx = pos.x - this.trailPositions[idx];
+      const dy = pos.y - this.trailPositions[idx + 1];
+      const dz = pos.z - this.trailPositions[idx + 2];
+      if (dx * dx + dy * dy + dz * dz < 1.44) return;
+    }
+    if (this.trailCount >= this.maxTrailPoints) {
+      this.trailPositions.copyWithin(0, 3, this.maxTrailPoints * 3);
+      this.trailCount = this.maxTrailPoints - 1;
+    }
+    const base = this.trailCount * 3;
+    this.trailPositions[base] = pos.x;
+    this.trailPositions[base + 1] = pos.y;
+    this.trailPositions[base + 2] = pos.z;
+    this.trailCount++;
+    this.trailGeo.setDrawRange(0, this.trailCount);
+    this.trailAttr.needsUpdate = true;
+  }
+
+  setOnPerfStats(cb) {
+    this.onPerfStats = cb;
+  }
+
+  setPlaybackState({ mode, playing, speed }) {
+    if (mode) this.playbackMode = mode;
+    if (playing !== undefined) this.replayPlaying = Boolean(playing);
+    if (speed !== undefined && speed > 0) this.replaySpeed = Number(speed);
   }
 
   setTrueScale(flag) {
@@ -324,18 +461,35 @@ export class DropScene3D {
       const tp = nedToThree(this.targetNed.n, this.targetNed.e, 0);
       this.controls.target.copy(tp);
       this.camera.position.set(tp.x - 55, 42, tp.z + 55);
-    } else if (mode === "top" && this.targetNed) {
-      const tp = nedToThree(this.targetNed.n, this.targetNed.e, 0);
+    } else if (mode === "top") {
+      const tp = this.targetNed
+        ? nedToThree(this.targetNed.n, this.targetNed.e, 0)
+        : this.renderPos;
       this.controls.target.set(tp.x * 0.6, 0, tp.z * 0.6);
       this.camera.position.set(tp.x * 0.6, 550, tp.z * 0.6 + 10);
+    } else if (mode === "orbit" && this.hasTelemetry) {
+      this.focusAircraft();
+    }
+  }
+
+  focusAircraft() {
+    if (this.hasTelemetry) {
+      this.controls.target.copy(this.renderPos);
+      this.camera.position.set(
+        this.renderPos.x - 45,
+        Math.max(25, this.renderPos.y + 30),
+        this.renderPos.z + 55
+      );
+    } else if (this.targetNed) {
+      const tp = nedToThree(this.targetNed.n, this.targetNed.e, 0);
+      this.controls.target.set(tp.x * 0.5, 20, tp.z * 0.5);
+      this.camera.position.set(tp.x * 0.5 + 140, 180, tp.z * 0.5 + 240);
     }
   }
 
   setMission(missionData) {
     if (!missionData) return;
-    while (this.missionGroup.children.length > 0) {
-      this.missionGroup.remove(this.missionGroup.children[0]);
-    }
+    this._clearGroup(this.missionGroup);
 
     const home = missionData.home || (missionData.waypoints && missionData.waypoints[0]);
     if (home && (home.lat_e7 !== 0 || home.lon_e7 !== 0)) {
@@ -343,16 +497,16 @@ export class DropScene3D {
       this.originLonE7 = home.lon_e7;
     }
 
-    // Landasan Home
     const rwy = new THREE.Mesh(
       new THREE.PlaneGeometry(75, 10),
-      new THREE.MeshStandardMaterial({ color: "#334155", roughness: 0.9 })
+      new THREE.MeshStandardMaterial({ color: "#272b33", roughness: 0.92 })
     );
     rwy.rotation.x = -Math.PI / 2;
     rwy.position.set(25, 0.02, 0);
     this.missionGroup.add(rwy);
-    const homeLbl = makeTextSprite("HOME", "#94a3b8", 8);
-    homeLbl.position.set(0, 10, 0);
+
+    const homeLbl = makeTextSprite("HOME", "#98a0ad", 8);
+    homeLbl.position.set(0, 9, 0);
     this.missionGroup.add(homeLbl);
 
     const wps = missionData.waypoints || [];
@@ -364,30 +518,28 @@ export class DropScene3D {
       wpPts.push(pos);
 
       const wpPin = new THREE.Mesh(
-        new THREE.SphereGeometry(1.9, 12, 12),
-        new THREE.MeshBasicMaterial({ color: "#60a5fa" })
+        new THREE.SphereGeometry(1.75, 12, 12),
+        new THREE.MeshBasicMaterial({ color: "#94a3b8" })
       );
       wpPin.position.copy(pos);
       this.missionGroup.add(wpPin);
 
-      const lbl = makeTextSprite(`WP${wp.seq}`, "#bfdbfe", 7);
-      lbl.position.set(pos.x, pos.y + 7, pos.z);
+      const lbl = makeTextSprite(`WP${wp.seq}`, "#cbd5e1", 6.8);
+      lbl.position.set(pos.x, pos.y + 6.5, pos.z);
       this.missionGroup.add(lbl);
     }
 
     if (wpPts.length > 1) {
       const mLine = new THREE.Line(
         new THREE.BufferGeometry().setFromPoints(wpPts),
-        new THREE.LineBasicMaterial({ color: "#475569", transparent: true, opacity: 0.75 })
+        new THREE.LineBasicMaterial({ color: "#4b5563", transparent: true, opacity: 0.78 })
       );
       this.missionGroup.add(mLine);
     }
   }
 
   setTarget(targetData) {
-    while (this.targetGroup.children.length > 0) {
-      this.targetGroup.remove(this.targetGroup.children[0]);
-    }
+    this._clearGroup(this.targetGroup);
     if (!targetData || (targetData.lat_e7 === 0 && targetData.lon_e7 === 0)) {
       this.targetNed = null;
       return;
@@ -405,19 +557,21 @@ export class DropScene3D {
     const gPos = nedToThree(ned.n, ned.e, ned.d);
     this.targetGroup.position.copy(gPos);
 
-    this.targetGroup.add(makeRingMesh(0.0, 1.0, "#ef4444", 0.95));
-    this.targetGroup.add(makeRingMesh(2.8, 3.3, "#f97316", 0.85));
-    this.targetGroup.add(makeRingMesh(4.8, 5.3, "#eab308", 0.75));
-    this.targetGroup.add(makeRingMesh(9.7, 10.2, "#94a3b8", 0.55));
+    this.targetGroup.add(makeRingMesh(0.0, 1.0, "#e5534b", 0.95));
+    this.targetGroup.add(makeRingMesh(2.8, 3.3, "#e5534b", 0.72));
+    this.targetGroup.add(makeRingMesh(4.8, 5.2, "#a14646", 0.6));
+    this.targetGroup.add(makeRingMesh(9.7, 10.1, "#4b5563", 0.5));
 
     const tgtPole = new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 62, 0)]),
-      new THREE.LineDashedMaterial({ color: "#ef4444", dashSize: 2, gapSize: 2 })
+      new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(0, 62, 0)
+      ]),
+      new THREE.LineBasicMaterial({ color: "#e5534b", transparent: true, opacity: 0.85 })
     );
-    tgtPole.computeLineDistances();
     this.targetGroup.add(tgtPole);
 
-    const tgtLbl = makeTextSprite("TARGET DROP", "#fca5a5", 10);
+    const tgtLbl = makeTextSprite("TARGET DROP", "#fca5a5", 9.5);
     tgtLbl.position.set(0, 68, 0);
     this.targetGroup.add(tgtLbl);
   }
@@ -470,26 +624,48 @@ export class DropScene3D {
       simMissCross
     };
 
-    const arcPts = sim.trajectory.map((pt) => nedToThree(pt.n, pt.e, pt.d));
-    this.dropArcGeo.setFromPoints(arcPts);
+    const traj = sim.trajectory;
+    const stride = traj.length > this.maxDropArcPoints
+      ? Math.ceil(traj.length / this.maxDropArcPoints)
+      : 1;
+    let count = 0;
+    for (let i = 0; i < traj.length && count < this.maxDropArcPoints; i += stride) {
+      const pt = traj[i];
+      const base = count * 3;
+      this.dropArcPositions[base] = pt.e;
+      this.dropArcPositions[base + 1] = -pt.d;
+      this.dropArcPositions[base + 2] = -pt.n;
+      count++;
+    }
+    this.dropArcGeo.setDrawRange(0, count);
+    this.dropArcAttr.needsUpdate = true;
 
     if (this.targetNed) {
-      const imp3 = nedToThree(sim.impactN, sim.impactE, 0);
-      const tgt3 = nedToThree(this.targetNed.n, this.targetNed.e, 0);
-      this.simImpactGroup.position.copy(imp3);
-      this.missLineGeo.setFromPoints([
-        new THREE.Vector3(tgt3.x, 0.3, tgt3.z),
-        new THREE.Vector3(imp3.x, 0.3, imp3.z)
-      ]);
+      const impX = sim.impactE;
+      const impZ = -sim.impactN;
+      const tgtX = this.targetNed.e;
+      const tgtZ = -this.targetNed.n;
+      this.simImpactGroup.position.set(impX, 0, impZ);
+
+      this.missLinePositions[0] = tgtX;
+      this.missLinePositions[1] = 0.25;
+      this.missLinePositions[2] = tgtZ;
+      this.missLinePositions[3] = impX;
+      this.missLinePositions[4] = 0.25;
+      this.missLinePositions[5] = impZ;
+      this.missLineAttr.needsUpdate = true;
     }
   }
 
   resetFlightVisuals() {
-    this.trailPoints = [];
-    this.trailGeo.setFromPoints([]);
+    this.trailCount = 0;
+    this.trailGeo.setDrawRange(0, 0);
     this.dropEvent = null;
     this.lastServo8 = 1100;
-    this.lastT = 0;
+    this.lastFrameT = 0;
+    this.lastFrameWallMs = 0;
+    this.renderSimTimeS = 0;
+    this._snapNextPose = true;
     this.payloadMesh.visible = false;
     this.dropArcLine.visible = false;
     this.simImpactGroup.visible = false;
@@ -501,17 +677,37 @@ export class DropScene3D {
   updateTelemetry(frame) {
     if (!frame || frame.lat_e7 === 0) return null;
 
-    // Deteksi mundur waktu saat scrub/restart di REPLAY
-    if (frame.t_rel_s < this.lastT - 0.5) {
-      this.trailPoints = [];
+    const nowMs = performance.now();
+    const isScrubBack = frame.t_rel_s < this.lastFrameT - 0.35;
+    if (isScrubBack) {
+      this.trailCount = 0;
+      this.trailGeo.setDrawRange(0, 0);
       if (this.dropEvent && frame.t_rel_s < this.dropEvent.tReleaseS) {
         this.payloadMesh.visible = false;
         this.dropArcLine.visible = false;
         this.simImpactGroup.visible = false;
         this.missLine.visible = false;
       }
+      this._snapNextPose = true;
     }
-    this.lastT = frame.t_rel_s;
+
+    if (this.playbackMode === "live" && this.lastFrameWallMs > 0 && frame.t_rel_s > this.lastFrameT) {
+      const dtWall = (nowMs - this.lastFrameWallMs) / 1000;
+      if (dtWall > 0.005 && dtWall < 0.6) {
+        const instRate = (frame.t_rel_s - this.lastFrameT) / dtWall;
+        this.liveSimRate = THREE.MathUtils.clamp(
+          this.liveSimRate * 0.8 + instRate * 0.2,
+          0.25,
+          8.0
+        );
+      }
+    }
+
+    this.lastFrameT = frame.t_rel_s;
+    this.lastFrameWallMs = nowMs;
+    this.lastSamplePerfMs = nowMs;
+    this._lastFrameSpeed = frame.groundspeed || 0;
+    this._lastFrameVd = frame.vd || 0;
 
     const acNed = degE7ToNED(
       frame.lat_e7,
@@ -520,34 +716,34 @@ export class DropScene3D {
       this.originLatE7,
       this.originLonE7
     );
-    const acThree = nedToThree(acNed.n, acNed.e, acNed.d);
-    this.aircraftGroup.position.copy(acThree);
-    this.aircraftGroup.quaternion.copy(
-      nedEulerToThreeQuaternion(frame.roll, frame.pitch, frame.yaw)
-    );
+    this._tmpAcNed = acNed;
 
-    // Stem vertikal ke tanah
-    const stemPts = [acThree.clone(), new THREE.Vector3(acThree.x, 0, acThree.z)];
-    this.aircraftStem.geometry.setFromPoints(stemPts);
-    this.aircraftStem.computeLineDistances();
+    nedToThree(acNed.n, acNed.e, acNed.d, this.targetPos);
+    nedToThree(frame.vn || 0, frame.ve || 0, frame.vd || 0, this.targetVel);
+    nedEulerToThreeQuaternion(frame.roll || 0, frame.pitch || 0, frame.yaw || 0, this.targetQuat);
 
-    // Jejak lintasan
-    const lastPt = this.trailPoints[this.trailPoints.length - 1];
-    if (!lastPt || lastPt.distanceToSquared(acThree) > 0.6) {
-      this.trailPoints.push(acThree.clone());
-      if (this.trailPoints.length > this.maxTrailPoints) {
-        this.trailPoints.shift();
-      }
-      this.trailGeo.setFromPoints(this.trailPoints);
+    if (!this.hasTelemetry || this._snapNextPose || (this.playbackMode === "replay" && !this.replayPlaying)) {
+      this.renderPos.copy(this.targetPos);
+      this.renderQuat.copy(this.targetQuat);
+      this.renderSimTimeS = frame.t_rel_s;
+      this._snapNextPose = false;
+      this.hasTelemetry = true;
+    } else if (Math.abs(frame.t_rel_s - this.renderSimTimeS) > 0.45) {
+      this.renderSimTimeS = frame.t_rel_s;
+    } else {
+      // Gentle phase alignment with authoritative MAVLink clock
+      this.renderSimTimeS += (frame.t_rel_s - this.renderSimTimeS) * 0.28;
     }
 
-    // Panah angin 3D di dekat pesawat
+    this.groundShadowGroup.visible = true;
+    this.aircraftStem.visible = true;
+
+    // Panah vektor angin 3D di dekat pesawat
     const wSpd = frame.wind_speed || 0;
     if (wSpd > 0.2) {
-      const wDirVec = nedToThree(frame.wind_n, frame.wind_e, 0).normalize();
-      this.windArrow.position.set(acThree.x, acThree.y + 16, acThree.z);
-      this.windArrow.setDirection(wDirVec);
-      this.windArrow.setLength(Math.min(45, 8 + wSpd * 4.5), 4.5, 2.4);
+      nedToThree(frame.wind_n, frame.wind_e, 0, this._windDir).normalize();
+      this.windArrow.setDirection(this._windDir);
+      this.windArrow.setLength(Math.min(45, 8 + wSpd * 4.5), 3.8, 2.0);
       this.windArrow.visible = true;
     } else {
       this.windArrow.visible = false;
@@ -556,25 +752,19 @@ export class DropScene3D {
     // Marker titik lepas & prediksi jatuh dari Lua NAMED_VALUE_FLOAT
     const drp = frame.drop || {};
     if (this.targetNed && drp.DRP_OFFN !== undefined && drp.DRP_OFFE !== undefined && (drp.DRP_STAT ?? 0) >= 1) {
-      const relPos = nedToThree(
-        this.targetNed.n - drp.DRP_OFFN,
-        this.targetNed.e - drp.DRP_OFFE,
-        acNed.d
-      );
-      this.releaseGroup.position.copy(relPos);
-      this.releasePole.geometry.setFromPoints([
-        new THREE.Vector3(0, 0, 0),
-        new THREE.Vector3(0, -relPos.y, 0)
-      ]);
+      const relX = this.targetNed.e - drp.DRP_OFFE;
+      const relY = -acNed.d;
+      const relZ = -(this.targetNed.n - drp.DRP_OFFN);
+      this.releaseGroup.position.set(relX, relY, relZ);
+      this.releasePole.scale.y = Math.max(0.1, relY);
       this.releaseGroup.visible = true;
 
       if (drp.DRP_IMPN !== undefined && drp.DRP_IMPE !== undefined) {
-        const impPos = nedToThree(
-          this.targetNed.n + drp.DRP_IMPN,
+        this.predImpactRing.position.set(
           this.targetNed.e + drp.DRP_IMPE,
-          0
+          0.16,
+          -(this.targetNed.n + drp.DRP_IMPN)
         );
-        this.predImpactRing.position.set(impPos.x, 0.18, impPos.z);
         this.predImpactRing.visible = true;
       }
     }
@@ -588,37 +778,106 @@ export class DropScene3D {
     }
     this.lastServo8 = s8;
 
-    // Animasi paket jatuh berdasar waktu sejak rilis (sinkron untuk LIVE dan REPLAY seek!)
-    if (this.dropEvent && frame.t_rel_s >= this.dropEvent.tReleaseS) {
-      const elapsed = frame.t_rel_s - this.dropEvent.tReleaseS;
-      const sample = sampleDropTrajectory(this.dropEvent.sim, elapsed);
-      if (sample) {
-        const boxPos = nedToThree(sample.n, sample.e, sample.d);
-        this.payloadMesh.position.set(boxPos.x, Math.max(0.25, boxPos.y), boxPos.z);
-        if (elapsed < this.dropEvent.sim.tFall) {
-          this.payloadMesh.rotation.set(elapsed * 2.1, elapsed * 1.4, elapsed * 0.9);
-        } else {
-          this.payloadMesh.rotation.set(0, 0, 0);
-        }
-        this.payloadMesh.visible = true;
-        this.dropArcLine.visible = true;
-        this.simImpactGroup.visible = elapsed >= this.dropEvent.sim.tFall * 0.95;
-        this.missLine.visible = this.simImpactGroup.visible && Boolean(this.targetNed);
-      }
-    }
-
-    // Kamera chase mengikuti pesawat
-    if (this.cameraMode === "chase") {
-      const back = new THREE.Vector3(0, 14, 38).applyQuaternion(this.aircraftGroup.quaternion);
-      this.controls.target.copy(acThree);
-      this.camera.position.lerp(acThree.clone().add(back), 0.15);
-    }
-
     return this.dropEvent;
   }
 
-  _animate() {
-    requestAnimationFrame(() => this._animate());
+  _updateDropVisualsAtTime(simTimeS) {
+    if (!this.dropEvent) return;
+    if (simTimeS < this.dropEvent.tReleaseS) {
+      this.payloadMesh.visible = false;
+      this.dropArcLine.visible = false;
+      this.simImpactGroup.visible = false;
+      this.missLine.visible = false;
+      return;
+    }
+    const elapsed = simTimeS - this.dropEvent.tReleaseS;
+    const sample = sampleDropTrajectory(this.dropEvent.sim, elapsed);
+    if (!sample) return;
+
+    this.payloadMesh.position.set(sample.e, Math.max(0.25, -sample.d), -sample.n);
+    if (elapsed < this.dropEvent.sim.tFall) {
+      this.payloadMesh.rotation.set(elapsed * 2.1, elapsed * 1.4, elapsed * 0.9);
+    } else {
+      this.payloadMesh.rotation.set(0, 0, 0);
+    }
+    this.payloadMesh.visible = true;
+    this.dropArcLine.visible = true;
+    this.simImpactGroup.visible = elapsed >= this.dropEvent.sim.tFall * 0.96;
+    this.missLine.visible = this.simImpactGroup.visible && Boolean(this.targetNed);
+  }
+
+  _animate(nowMs) {
+    this._rafId = requestAnimationFrame((t) => this._animate(t));
+    if (!this._lastAnimMs) {
+      this._lastAnimMs = nowMs;
+    }
+    const dt = Math.min(0.05, Math.max(0.001, (nowMs - this._lastAnimMs) / 1000));
+    this._lastAnimMs = nowMs;
+
+    const instFps = 1.0 / dt;
+    this._fpsEma = this._fpsEma > 0 ? this._fpsEma * 0.9 + instFps * 0.1 : instFps;
+    if (this.onPerfStats && nowMs - this._lastPerfEmitMs >= 500) {
+      this._lastPerfEmitMs = nowMs;
+      this.onPerfStats({ fps: Math.round(this._fpsEma) });
+    }
+
+    if (this.hasTelemetry) {
+      const isLiveMoving = this._lastFrameSpeed > 0.4 || Math.abs(this._lastFrameVd) > 0.3;
+      const activeRate = this.playbackMode === "replay"
+        ? (this.replayPlaying ? this.replaySpeed : 0)
+        : (isLiveMoving ? this.liveSimRate : 0);
+
+      const ageS = Math.min(0.16, Math.max(0, (nowMs - this.lastSamplePerfMs) / 1000)) * activeRate;
+      this._predPos.copy(this.targetPos).addScaledVector(this.targetVel, ageS);
+
+      if (this.renderPos.distanceToSquared(this._predPos) > 6400) {
+        this.renderPos.copy(this._predPos);
+        this.renderQuat.copy(this.targetQuat);
+      } else {
+        const alphaPos = 1 - Math.exp(-16 * dt);
+        const alphaRot = 1 - Math.exp(-14 * dt);
+        this.renderPos.lerp(this._predPos, alphaPos);
+        this.renderQuat.slerp(this.targetQuat, alphaRot);
+      }
+
+      this.aircraftGroup.position.copy(this.renderPos);
+      this.aircraftGroup.quaternion.copy(this.renderQuat);
+
+      // Ground projection shadow marker
+      this.groundShadowGroup.position.set(this.renderPos.x, 0.05, this.renderPos.z);
+      const shadowScale = THREE.MathUtils.clamp(1.0 + this.renderPos.y * 0.014, 1.0, 2.5);
+      this.groundShadowGroup.scale.setScalar(shadowScale);
+
+      // Vertical stem line buffer update in-place
+      this.stemPositions[0] = this.renderPos.x;
+      this.stemPositions[1] = this.renderPos.y;
+      this.stemPositions[2] = this.renderPos.z;
+      this.stemPositions[3] = this.renderPos.x;
+      this.stemPositions[4] = 0.06;
+      this.stemPositions[5] = this.renderPos.z;
+      this.stemAttr.needsUpdate = true;
+
+      if (this.windArrow.visible) {
+        this.windArrow.position.set(this.renderPos.x, this.renderPos.y + 14, this.renderPos.z);
+      }
+
+      this._appendTrailPoint(this.renderPos);
+
+      // Advance continuous drop animation clock at display refresh rate
+      this.renderSimTimeS += dt * activeRate;
+      this._updateDropVisualsAtTime(this.renderSimTimeS);
+
+      if (this.cameraMode === "chase") {
+        const alphaCam = 1 - Math.exp(-7 * dt);
+        this._chaseDesired
+          .copy(this._chaseOffset)
+          .applyQuaternion(this.renderQuat)
+          .add(this.renderPos);
+        this.controls.target.lerp(this.renderPos, alphaCam);
+        this.camera.position.lerp(this._chaseDesired, alphaCam);
+      }
+    }
+
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
   }

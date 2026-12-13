@@ -131,7 +131,7 @@ export function simulateDropTrajectory({
 }
 
 /**
- * Interpolasi posisi NED paket pada waktu `elapsedS` sejak momen pelepasan.
+ * Interpolasi posisi NED paket pada waktu `elapsedS` sejak momen pelepasan (O(log N) binary search).
  */
 export function sampleDropTrajectory(simResult, elapsedS) {
   const traj = simResult.trajectory;
@@ -140,19 +140,24 @@ export function sampleDropTrajectory(simResult, elapsedS) {
   const last = traj[traj.length - 1];
   if (elapsedS >= last.t) return last;
 
-  for (let i = 1; i < traj.length; i++) {
-    if (traj[i].t >= elapsedS) {
-      const a = traj[i - 1];
-      const b = traj[i];
-      const span = b.t - a.t;
-      const alpha = span > 1e-9 ? (elapsedS - a.t) / span : 1;
-      return {
-        t: elapsedS,
-        n: a.n + alpha * (b.n - a.n),
-        e: a.e + alpha * (b.e - a.e),
-        d: a.d + alpha * (b.d - a.d)
-      };
+  let lo = 0;
+  let hi = traj.length - 1;
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1;
+    if (traj[mid].t <= elapsedS) {
+      lo = mid;
+    } else {
+      hi = mid;
     }
   }
-  return last;
+  const a = traj[lo];
+  const b = traj[hi];
+  const span = b.t - a.t;
+  const alpha = span > 1e-9 ? (elapsedS - a.t) / span : 1;
+  return {
+    t: elapsedS,
+    n: a.n + alpha * (b.n - a.n),
+    e: a.e + alpha * (b.e - a.e),
+    d: a.d + alpha * (b.d - a.d)
+  };
 }

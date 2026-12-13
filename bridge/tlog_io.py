@@ -181,7 +181,7 @@ def _snapshot(state: Dict[str, Any], t_rel_s: float, texts: List[str]) -> Dict[s
     return snap
 
 
-def load_tlog_timeline(path: Path, sample_hz: float = 20.0) -> TlogTimeline:
+def load_tlog_timeline(path: Path, sample_hz: float = 30.0) -> TlogTimeline:
     """Parse file .tlog menjadi deretan frame state tersortir untuk REPLAY timeline."""
     if not path.exists():
         raise FileNotFoundError(f"File .tlog tidak ditemukan: {path}")

@@ -85,7 +85,9 @@ Bagian ini disiapkan agar siapa saja (termasuk anggota tim baru) bisa langsung m
      ```
 4. **Pasang dependensi web Viewer 3D (Three.js + Vite)**:
    ```powershell
-   npm --prefix viewer install
+   cd viewer
+   npm install
+   cd ..
    ```
 5. **Unduh binary ArduPlane SITL 4.7.x (`PlaneStable`)** *(opsional, otomatis diunduh saat `.\start.ps1` dijalankan pertama kali)*:
    ```powershell
@@ -105,7 +107,7 @@ cd dropping-system
 cp .env.example .env   # sesuaikan ARDUPILOT_DIR & MP_HOST (di WSL2, MP_HOST = IP host Windows)
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-npm --prefix viewer install
+(cd viewer && npm install)
 ```
 
 ---

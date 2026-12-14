@@ -35,7 +35,9 @@ $ModulesDir = Join-Path $ScriptsDir "modules"
 $LuaSrcDir = Join-Path $RepoRoot "lua"
 $VenvPython = Join-Path $RepoRoot ".venv\Scripts\python.exe"
 $BridgeScript = Join-Path $RepoRoot "bridge\server.py"
-$ViewerPkg = Join-Path $RepoRoot "viewer\package.json"
+$ViewerDir = Join-Path $RepoRoot "viewer"
+$ViewerPkg = Join-Path $ViewerDir "package.json"
+$ViewerViteBin = Join-Path $ViewerDir "node_modules\.bin\vite.cmd"
 
 if (-not (Test-Path $VenvPython)) {
     throw "Python venv tidak ditemukan di $VenvPython"
@@ -48,6 +50,59 @@ if ($SitlOnly) {
     $ResolvedMode = if ($HasViewer) { "live" } else { "sitl" }
 } else {
     $ResolvedMode = $Mode
+}
+
+function Ensure-ViewerDeps {
+    if ($null -eq (Get-Command npm.cmd -ErrorAction SilentlyContinue)) {
+        throw "Node.js / npm.cmd tidak ditemukan di PATH. Pasang Node.js LTS (>= 20) terlebih dahulu."
+    }
+    if (-not (Test-Path $ViewerViteBin)) {
+        Write-Host "[INFO] Dependensi Viewer 3D belum terpasang di viewer\node_modules. Menjalankan npm install..." -ForegroundColor Yellow
+        Push-Location $ViewerDir
+        try {
+            & npm.cmd install
+            if ($LASTEXITCODE -ne 0) {
+                throw "npm install di viewer gagal (exit code $LASTEXITCODE)."
+            }
+        }
+        finally {
+            Pop-Location
+        }
+        if (-not (Test-Path $ViewerViteBin)) {
+            throw "Vite masih belum ditemukan di $ViewerViteBin setelah npm install."
+        }
+    }
+}
+
+function Wait-LocalService {
+    param(
+        [string]$Name,
+        [int]$Port,
+        [System.Diagnostics.Process]$Process,
+        [int]$TimeoutSec = 15
+    )
+    $deadline = (Get-Date).AddSeconds($TimeoutSec)
+    while ((Get-Date) -lt $deadline) {
+        $Process.Refresh()
+        if ($Process.HasExited) {
+            throw "$Name berhenti lebih awal (exit code $($Process.ExitCode)). Jalankan manual di folder viewer/ atau cek log untuk detail error."
+        }
+        $client = New-Object System.Net.Sockets.TcpClient
+        try {
+            $ar = $client.BeginConnect("127.0.0.1", $Port, $null, $null)
+            if ($ar.AsyncWaitHandle.WaitOne(200, $false) -and $client.Connected) {
+                $client.EndConnect($ar)
+                return
+            }
+        }
+        catch {
+        }
+        finally {
+            $client.Close()
+        }
+        Start-Sleep -Milliseconds 250
+    }
+    throw "$Name belum aktif di http://127.0.0.1:$Port setelah ${TimeoutSec}s."
 }
 
 $ChildProcs = @()
@@ -65,10 +120,14 @@ try {
         Write-Host "Tekan Ctrl+C untuk berhenti."
         Write-Host "============================================================" -ForegroundColor Cyan
 
+        Ensure-ViewerDeps
         $BridgeProc = Start-Process -FilePath $VenvPython -ArgumentList $BridgeArgs -WorkingDirectory $RepoRoot -PassThru
         $ChildProcs += $BridgeProc
-        $ViewerProc = Start-Process -FilePath "npm.cmd" -ArgumentList @("--prefix", (Join-Path $RepoRoot "viewer"), "run", "dev") -WorkingDirectory $RepoRoot -PassThru
+        $ViewerProc = Start-Process -FilePath "npm.cmd" -ArgumentList @("run", "dev") -WorkingDirectory $ViewerDir -PassThru
         $ChildProcs += $ViewerProc
+        Wait-LocalService -Name "Bridge WebSocket" -Port 8765 -Process $BridgeProc -TimeoutSec 15
+        Wait-LocalService -Name "Viewer 3D (Vite)" -Port 5173 -Process $ViewerProc -TimeoutSec 15
+        Write-Host "[OK] Bridge WebSocket (8765) & Viewer 3D siap diakses di http://127.0.0.1:5173" -ForegroundColor Green
         Wait-Process -Id $BridgeProc.Id
         return
     }
@@ -149,11 +208,14 @@ try {
     Write-Host "[OK] ArduPlane SITL berjalan (PID: $($SitlProc.Id))." -ForegroundColor Green
 
     if ($ResolvedMode -eq "live") {
+        Ensure-ViewerDeps
         $BridgeProc = Start-Process -FilePath $VenvPython -ArgumentList @($BridgeScript, "--mode", "live", "--mavlink", "udpin:127.0.0.1:14551") -WorkingDirectory $RepoRoot -PassThru
         $ChildProcs += $BridgeProc
-        $ViewerProc = Start-Process -FilePath "npm.cmd" -ArgumentList @("--prefix", (Join-Path $RepoRoot "viewer"), "run", "dev") -WorkingDirectory $RepoRoot -PassThru
+        $ViewerProc = Start-Process -FilePath "npm.cmd" -ArgumentList @("run", "dev") -WorkingDirectory $ViewerDir -PassThru
         $ChildProcs += $ViewerProc
-        Write-Host "[OK] Bridge WebSocket & Viewer 3D dijalankan di http://127.0.0.1:5173" -ForegroundColor Green
+        Wait-LocalService -Name "Bridge WebSocket" -Port 8765 -Process $BridgeProc -TimeoutSec 15
+        Wait-LocalService -Name "Viewer 3D (Vite)" -Port 5173 -Process $ViewerProc -TimeoutSec 15
+        Write-Host "[OK] Bridge WebSocket (8765) & Viewer 3D siap diakses di http://127.0.0.1:5173" -ForegroundColor Green
     }
 
     if ($UploadMission) {
@@ -178,7 +240,11 @@ finally {
     Write-Host "`nMenghentikan proses simulasi..." -ForegroundColor Yellow
     foreach ($p in $ChildProcs) {
         if ($null -ne $p -and -not $p.HasExited) {
-            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            taskkill /PID $($p.Id) /T /F 2>$null | Out-Null
+            $p.Refresh()
+            if (-not $p.HasExited) {
+                Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            }
         }
     }
 }

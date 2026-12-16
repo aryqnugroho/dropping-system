@@ -26,16 +26,16 @@ SERVO8_MAX      2000
 SERVO8_TRIM     1100
 
 # --- Tuning Navigasi Approach Lurus untuk Drop Pass ---
-AIRSPEED_CRUISE 20.0
-TRIM_THROTTLE   50
-WP_RADIUS       20
+AIRSPEED_CRUISE 25.0
+TRIM_THROTTLE   45
+WP_RADIUS       80
 WP_LOITER_RAD   80
 NAVL1_PERIOD    14
 
 # --- Simulasi Angin SITL (Default: 4 m/s dari Barat / 270 deg) ---
 # SIM_WIND_DIR = arah ASAL angin (true deg, 0=Utara, 90=Timur, 180=Selatan, 270=Barat)
-SIM_WIND_SPD    4.0
-SIM_WIND_DIR    270
+SIM_WIND_SPD    2.0
+SIM_WIND_DIR    190
 SIM_WIND_TURB   0.0
 
 # --- Port Telemetri MAVLink2 & Stream Rate ---

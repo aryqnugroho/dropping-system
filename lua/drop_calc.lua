@@ -315,7 +315,7 @@ local function update()
         if now_ms - last_telem_ms >= cfg.sim.telemetry_ms then
             last_telem_ms = now_ms
             emit_named_telemetry(
-                3, 0.0, 0.0, release_info.xtk,
+                release_info.stat or 3, 0.0, 0.0, release_info.xtk,
                 release_info.off_n, release_info.off_e,
                 release_info.imp_n, release_info.imp_e,
                 release_info.miss_m, release_info.t_fall,
@@ -342,6 +342,8 @@ local function update()
     local h_agl = alt_rel_home - P_TGT_ALT:get()
 
     local nav_id = mission:get_current_nav_id()
+    local cur_wp = mission:get_current_nav_index()
+    local wp_ok = (cfg.gates.drop_wp_index <= 0) or (cur_wp == cfg.gates.drop_wp_index)
     local in_takeoff = vehicle:is_taking_off() or (nav_id == 22) or (nav_id == 84)
     local in_landing = vehicle:is_landing() or (nav_id == 21) or (nav_id == 85)
     if (not in_takeoff) and (not in_landing) and (alt_rel_home > cfg.gates.min_alt_home_m) then
@@ -349,6 +351,7 @@ local function update()
     end
 
     if in_takeoff or in_landing
+        or (not wp_ok)
         or (cfg.gates.require_post_takeoff and (not takeoff_cleared))
         or (alt_rel_home <= cfg.gates.min_alt_home_m)
         or (h_agl <= cfg.gates.min_alt_agl_m)
@@ -378,10 +381,14 @@ local function update()
     local wind_vec = ahrs:wind_estimate()
     local wn = wind_vec:x()
     local we = wind_vec:y()
-    local wd = wind_vec:z()
+    local wd = cfg.sim.use_vertical_wind and wind_vec:z() or 0.0
     local rho = get_air_density()
 
-    local ok, t_fall, imp_rel_n, imp_rel_e = simulate_drop_rk4(vn, ve, vd, wn, we, wd, h_agl, rho)
+    local h_eff = h_agl - vd * cfg.servo.delay_s
+    if h_eff <= 1.0 then
+        return update, cfg.sim.loop_ms
+    end
+    local ok, t_fall, imp_rel_n, imp_rel_e = simulate_drop_rk4(vn, ve, vd, wn, we, wd, h_eff, rho)
     if not ok then
         return update, cfg.sim.loop_ms
     end
@@ -405,8 +412,10 @@ local function update()
     local mode = vehicle:get_mode()
     local mstate = mission:state()
     local roll_deg = math.abs(math.deg(ahrs:get_roll_rad()))
-    local gates_ok = (mode == cfg.gates.plane_mode_auto)
+    local abs_vd = math.abs(vd)
+    local hard_gates_ok = (mode == cfg.gates.plane_mode_auto)
         and is_armed
+        and wp_ok
         and (not target_settling)
         and (not in_takeoff)
         and (not in_landing)
@@ -416,14 +425,32 @@ local function update()
         and (h_agl > cfg.gates.min_alt_agl_m)
         and (h_agl <= cfg.gates.max_alt_agl_m)
         and (vg >= cfg.gates.min_groundspeed_ms)
+
+    local gates_ok = hard_gates_ok
         and (rel_xtk <= cfg.gates.max_crosstrack_m)
+        and (pred_miss_m <= cfg.gates.max_pred_miss_m)
         and (roll_deg <= cfg.gates.max_roll_deg)
+        and (abs_vd <= cfg.gates.max_climb_rate_ms)
 
     local half_dt = 0.5 * (cfg.sim.loop_ms / 1000.0)
-    if gates_ok and (t_go <= half_dt) and (t_go >= cfg.gates.min_tgo_s) then
+    local precision_trigger = gates_ok and (t_go <= half_dt) and (t_go >= cfg.gates.min_tgo_s)
+
+    local emrg = cfg.emergency
+    local emrg_window = ((t_go < cfg.gates.min_tgo_s) and (t_go >= emrg.min_tgo_s))
+        or ((d_tgt_along <= emrg.near_tgt_along_m) and (d_tgt_along >= -emrg.near_tgt_along_m))
+    local emergency_trigger = (not precision_trigger)
+        and emrg.enabled
+        and hard_gates_ok
+        and emrg_window
+        and (rel_xtk <= emrg.max_crosstrack_m)
+        and (roll_deg <= emrg.max_roll_deg)
+
+    if precision_trigger or emergency_trigger then
         if set_servo_release(is_armed, alt_rel_home, h_agl, in_takeoff, takeoff_cleared) then
+            local rel_stat = emergency_trigger and 4 or 3
             released = true
             release_info = {
+                stat = rel_stat,
                 xtk = rel_xtk,
                 off_n = off_n,
                 off_e = off_e,
@@ -433,10 +460,11 @@ local function update()
                 t_fall = t_fall,
                 rho = rho,
             }
-            emit_named_telemetry(3, d_along, t_go, rel_xtk, off_n, off_e, err_imp_n, err_imp_e, pred_miss_m, t_fall, rho)
+            emit_named_telemetry(rel_stat, d_along, t_go, rel_xtk, off_n, off_e, err_imp_n, err_imp_e, pred_miss_m, t_fall, rho)
+            local rel_prefix = emergency_trigger and "DROP: EMERGENCY RELEASE!" or "DROP: RELEASE!"
             gcs:send_text(MAV_SEVERITY_INFO, string.format(
-                "DROP: RELEASE! h=%.2f vn=%.2f ve=%.2f vd=%.2f wn=%.2f we=%.2f rho=%.4f offN=%.3f offE=%.3f miss=%.2f",
-                h_agl, vn, ve, vd, wn, we, rho, off_n, off_e, pred_miss_m))
+                "%s h=%.2f vn=%.2f ve=%.2f vd=%.2f wn=%.2f we=%.2f rho=%.4f offN=%.3f offE=%.3f miss=%.2f",
+                rel_prefix, h_eff, vn, ve, vd, wn, we, rho, off_n, off_e, pred_miss_m))
         end
         return update, cfg.sim.loop_ms
     end
@@ -450,8 +478,8 @@ local function update()
     if now_ms - last_stat_ms >= cfg.sim.status_text_ms then
         last_stat_ms = now_ms
         gcs:send_text(MAV_SEVERITY_INFO, string.format(
-            "DROP: s=%d d=%.1fm t=%.2fs x=%.1fm r=%.1fd",
-            stat, d_along, t_go, rel_xtk, roll_deg))
+            "DROP: s=%d d=%.1fm t=%.2fs x=%.1fm m=%.1fm r=%.1fd",
+            stat, d_along, t_go, rel_xtk, pred_miss_m, roll_deg))
     end
 
     return update, cfg.sim.loop_ms

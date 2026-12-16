@@ -12,7 +12,8 @@ const STAT_LABELS = {
   "0": ["STANDBY", "pill-muted"],
   "1": ["FINAL ARMED", "pill-info"],
   "2": ["GATES BLOCKED", "pill-warn"],
-  "3": ["RELEASED!", "pill-ok"]
+  "3": ["RELEASED!", "pill-ok"],
+  "4": ["EMRG DROP!", "pill-warn"]
 };
 
 const MAP_ATTRIB = {

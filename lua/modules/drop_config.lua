@@ -35,16 +35,28 @@ local M = {
     -- Syarat keselamatan & validasi approach lurus sebelum melepas paket
     gates = {
         plane_mode_auto = 10,
+        drop_wp_index = 7,          -- 0 = bebas; isi nomor WP tujuan drop pass (misal 4)
         min_alt_agl_m = 30.0,
         min_alt_home_m = 30.0,
         require_post_takeoff = true,
         max_alt_agl_m = 150.0,
         min_groundspeed_ms = 8.0,
-        max_crosstrack_m = 15.0,
-        max_roll_deg = 12.0,
+        max_crosstrack_m = 5.0,
+        max_pred_miss_m = 4.0,
+        max_roll_deg = 8.0,
+        max_climb_rate_ms = 2.0,
         approach_activate_dist_m = 650.0,
         approach_activate_xtk_m = 80.0,
-        min_tgo_s = -0.35,
+        min_tgo_s = -0.15,
+    },
+
+    -- Fallback emergency drop jika sudah sangat dekat/melewati titik lepas di WP target
+    emergency = {
+        enabled = true,
+        min_tgo_s = -1.0,
+        near_tgt_along_m = 15.0,
+        max_crosstrack_m = 20.0,
+        max_roll_deg = 20.0,
     },
 
     -- Parameter integrasi numerik RK4 & laju update
@@ -52,6 +64,7 @@ local M = {
         dt_s = 0.02,
         max_fall_s = 25.0,
         use_baro_density = true,
+        use_vertical_wind = false,
         rho_default = 1.225,
         loop_ms = 50,           -- 20 Hz
         telemetry_ms = 200,     -- 5 Hz NAMED_VALUE_FLOAT

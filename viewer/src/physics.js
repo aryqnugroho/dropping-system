@@ -56,7 +56,8 @@ export function simulateDropTrajectory({
 }) {
   const delay = Math.max(0, Number(servoDelayS || 0));
   const altGround = Number(groundAltM || 0);
-  const hDrop = hAgl0 - altGround;
+  const hRel = hAgl0 - vd0 * delay;
+  const hDrop = hRel - altGround;
 
   if (hDrop <= 0.05) {
     return {
@@ -83,7 +84,7 @@ export function simulateDropTrajectory({
 
   const trajectory = [{ t: 0, n: n0, e: e0, d: -hAgl0 }];
   if (delay > 1e-6) {
-    trajectory.push({ t: delay, n: nRel, e: eRel, d: -hAgl0 });
+    trajectory.push({ t: delay, n: nRel, e: eRel, d: -hRel });
   }
   const maxSteps = Math.ceil(maxFallS / dt);
 
@@ -132,7 +133,7 @@ export function simulateDropTrajectory({
         trajectory
       };
     }
-    trajectory.push({ t, n: nRel + pn, e: eRel + pe, d: pd - hAgl0 });
+    trajectory.push({ t, n: nRel + pn, e: eRel + pe, d: pd - hRel });
   }
 
   return {

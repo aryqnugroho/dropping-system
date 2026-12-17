@@ -83,6 +83,43 @@ assert.ok(
 );
 assert.equal(simDelayed.trajectory[simDelayed.trajectory.length - 1].d, -5.0);
 
+const simClimbDelayed = simulateDropTrajectory({
+  n0: 0,
+  e0: 440,
+  hAgl0: 60.0,
+  vn0: 0,
+  ve0: 20.0,
+  vd0: 2.0,
+  wn: 0,
+  we: 0,
+  payloadCfg: cfg.payload,
+  servoDelayS: 0.15
+});
+const simClimbImmediate = simulateDropTrajectory({
+  n0: 0,
+  e0: 440 + 20.0 * 0.15,
+  hAgl0: 60.0 - 2.0 * 0.15,
+  vn0: 0,
+  ve0: 20.0,
+  vd0: 2.0,
+  wn: 0,
+  we: 0,
+  payloadCfg: cfg.payload,
+  servoDelayS: 0
+});
+assert.ok(
+  Math.abs(simClimbDelayed.impactE - simClimbImmediate.impactE) < 1e-9,
+  `vd0 servoDelay impactE mismatch: ${simClimbDelayed.impactE} vs ${simClimbImmediate.impactE}`
+);
+assert.ok(
+  Math.abs((simClimbDelayed.tFall - 0.15) - simClimbImmediate.tFall) < 1e-9,
+  `vd0 servoDelay tFall mismatch: ${simClimbDelayed.tFall - 0.15} vs ${simClimbImmediate.tFall}`
+);
+assert.ok(
+  Math.abs(simClimbDelayed.trajectory[1].d - (-(60.0 - 2.0 * 0.15))) < 1e-9,
+  `vd0 servoDelay post-delay altitude mismatch: ${simClimbDelayed.trajectory[1].d}`
+);
+
 // 6. Cek coordParser (titik, koma Indonesia, DMS, hemisfer, paste pair)
 assert.equal(parseCoordToE7("-7.6181431"), -76181431);
 assert.equal(parseCoordToE7("-7,6179999"), -76179999);

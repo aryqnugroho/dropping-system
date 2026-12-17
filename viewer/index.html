@@ -1,298 +1,546 @@
 <!doctype html>
 <html lang="id">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <link rel="icon" type="image/svg+xml" href="/assets/logo-espyro-putih.svg" />
-  <title>ESPYRO Ground Viewer — 3D Payload Drop Simulation</title>
-</head>
-<body>
-  <div id="app">
-    <header class="topbar">
-      <div class="brand">
-        <img src="/assets/logo-espyro-putih.svg" alt="Logo ESPYRO" class="brand-logo" />
-        <div class="brand-copy">
-          <h1 class="brand-title">ESPYRO Ground Viewer</h1>
-          <div class="brand-sub" id="payload-spec">0.50 kg | 14.5×7.0×6.5 cm | Cd=1.05</div>
-        </div>
-      </div>
-
-      <div class="toolbar">
-        <div class="seg-group" role="group" aria-label="Mode Simulasi">
-          <button type="button" class="seg-btn active" data-mode="live">LIVE</button>
-          <button type="button" class="seg-btn" data-mode="replay">REPLAY</button>
-        </div>
-
-        <label class="ctrl-inline hidden" id="tlog-wrap">
-          <span>Log</span>
-          <select id="tlog-select" aria-label="Pilih file telemetry log"></select>
-        </label>
-
-        <div class="seg-group" role="group" aria-label="Mode Kamera">
-          <button type="button" class="seg-btn active" data-cam="orbit">Orbit</button>
-          <button type="button" class="seg-btn" data-cam="follow">Follow</button>
-          <button type="button" class="seg-btn" data-cam="chase">Chase</button>
-          <button type="button" class="seg-btn" data-cam="target">Target</button>
-          <button type="button" class="seg-btn" data-cam="top">Top</button>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="/assets/logo-espyro-putih.svg"
+    />
+    <title>ESPYRO Ground Viewer — 3D Payload Drop Simulation</title>
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <div class="brand">
+          <img
+            src="/assets/logo-espyro-putih.svg"
+            alt="Logo ESPYRO"
+            class="brand-logo"
+          />
+          <div class="brand-copy">
+            <h1 class="brand-title">ESPYRO Ground Viewer</h1>
+            <div class="brand-sub" id="payload-spec">
+              0.50 kg | 14.5×7.0×6.5 cm | Cd=1.05
+            </div>
+          </div>
         </div>
 
-        <div class="seg-group" role="group" aria-label="Lapisan Peta">
-          <button type="button" class="seg-btn active" data-map="satellite">Satelit</button>
-          <button type="button" class="seg-btn" data-map="osm">OSM</button>
-          <button type="button" class="seg-btn" data-map="grid">Grid</button>
-        </div>
-
-        <div class="tool-actions">
-          <button type="button" id="true-scale-toggle" class="btn btn-compact" aria-pressed="false" title="Ubah skala model wahana ke 1:1">
-            Skala 1:1
-          </button>
-          <button type="button" id="btn-focus-uav" class="btn btn-icon" title="Fokus kamera ke wahana">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="12" cy="12" r="7" />
-              <line x1="12" y1="2" x2="12" y2="6" />
-              <line x1="12" y1="18" x2="12" y2="22" />
-              <line x1="2" y1="12" x2="6" y2="12" />
-              <line x1="18" y1="12" x2="22" y2="12" />
-            </svg>
-          </button>
-        </div>
-      </div>
-
-      <div class="status-cluster">
-        <span id="fps-badge" class="status-chip mono" title="Render frame rate">-- fps</span>
-        <span id="wp-count-badge" class="status-chip mono" title="Jumlah waypoint aktif di FC">0 WP</span>
-        <span id="conn-badge" class="status-chip chip-warn">
-          <i class="chip-dot" aria-hidden="true"></i>
-          <span id="conn-text">CONNECTING</span>
-        </span>
-
-        <div class="rail-toggles">
-          <button type="button" id="btn-toggle-left" class="btn btn-icon active" aria-pressed="true" title="Tampilkan/sembunyikan panel telemetri">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect x="3" y="4" width="18" height="16" rx="2" />
-              <line x1="9" y1="4" x2="9" y2="20" />
-            </svg>
-          </button>
-          <button type="button" id="btn-toggle-right" class="btn btn-icon active" aria-pressed="true" title="Tampilkan/sembunyikan panel target &amp; log">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect x="3" y="4" width="18" height="16" rx="2" />
-              <line x1="15" y1="4" x2="15" y2="20" />
-            </svg>
-          </button>
-        </div>
-      </div>
-    </header>
-
-    <main class="workbench" id="workbench">
-      <aside class="rail rail-left" id="rail-left" aria-label="Panel Telemetri dan Panduan Drop">
-        <section class="rail-section">
-          <div class="section-head">
-            <h2 class="section-title">Status Wahana</h2>
-            <span id="hud-armed" class="state-pill pill-muted">DISARMED</span>
-          </div>
-          <div class="kv-row">
-            <div class="kv">
-              <span class="kv-label">Flight Mode</span>
-              <strong id="hud-mode" class="kv-val mono">--</strong>
-            </div>
-            <div class="kv">
-              <span class="kv-label">Waypoint</span>
-              <strong id="hud-wp" class="kv-val mono">--</strong>
-            </div>
-            <div class="kv">
-              <span class="kv-label">Servo 8</span>
-              <strong id="hud-servo" class="kv-val mono">--</strong>
-            </div>
-          </div>
-        </section>
-
-        <section class="rail-section">
-          <div class="section-head">
-            <h2 class="section-title">Kinematika Penerbangan</h2>
-          </div>
-          <div class="metrics-grid">
-            <div class="metric-cell">
-              <span class="kv-label">Airspeed</span>
-              <strong id="hud-ias" class="metric-val mono">--</strong>
-            </div>
-            <div class="metric-cell">
-              <span class="kv-label">Groundspeed</span>
-              <strong id="hud-gs" class="metric-val mono">--</strong>
-            </div>
-            <div class="metric-cell">
-              <span class="kv-label">Alt AGL</span>
-              <strong id="hud-alt" class="metric-val mono">--</strong>
-            </div>
-            <div class="metric-cell">
-              <span class="kv-label">Heading</span>
-              <strong id="hud-hdg" class="metric-val mono">--</strong>
-            </div>
-          </div>
-        </section>
-
-        <section class="rail-section">
-          <div class="section-head">
-            <h2 class="section-title">Orientasi &amp; Angin</h2>
-          </div>
-          <div class="compass-row">
-            <svg class="compass-svg" viewBox="0 0 100 100" aria-label="Kompas heading dan arah angin">
-              <circle cx="50" cy="50" r="42" fill="#121418" stroke="#272b33" stroke-width="1.5" />
-              <circle cx="50" cy="50" r="30" fill="none" stroke="#1f232b" stroke-width="1" stroke-dasharray="2 3" />
-              <text x="50" y="15" text-anchor="middle" class="cmp-cardinal">N</text>
-              <text x="87" y="53" text-anchor="middle" class="cmp-cardinal">E</text>
-              <text x="50" y="91" text-anchor="middle" class="cmp-cardinal">S</text>
-              <text x="13" y="53" text-anchor="middle" class="cmp-cardinal">W</text>
-              <g id="compass-wind" transform="rotate(0 50 50)" opacity="0.9">
-                <line x1="50" y1="14" x2="50" y2="32" stroke="#7dd3fc" stroke-width="2" stroke-linecap="round" />
-                <polygon points="50,35 46,27 54,27" fill="#7dd3fc" />
-              </g>
-              <g id="compass-uav" transform="rotate(0 50 50)">
-                <path d="M50 30 L54 45 L68 52 L68 55 L54 52 L53 64 L59 68 L59 71 L50 68 L41 71 L41 68 L47 64 L46 52 L32 55 L32 52 L46 45 Z" fill="#eceef2" />
-              </g>
-            </svg>
-            <div class="compass-readouts">
-              <div class="kv">
-                <span class="kv-label">Attitude (R / P)</span>
-                <strong id="hud-att" class="kv-val mono">--</strong>
-              </div>
-              <div class="kv">
-                <span class="kv-label">Angin (Dari)</span>
-                <strong id="hud-wind" class="kv-val mono">--</strong>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section class="rail-section">
-          <div class="section-head">
-            <h2 class="section-title">Panduan Dropping</h2>
-            <span id="hud-drop-stat" class="state-pill pill-muted">STANDBY</span>
-          </div>
-          <div class="metrics-grid">
-            <div class="metric-cell">
-              <span class="kv-label">Jarak Rilis</span>
-              <strong id="hud-dist-rel" class="metric-val mono">--</strong>
-            </div>
-            <div class="metric-cell">
-              <span class="kv-label">Time-to-Go</span>
-              <strong id="hud-tgo" class="metric-val mono">--</strong>
-            </div>
-            <div class="metric-cell">
-              <span class="kv-label">Cross-Track</span>
-              <strong id="hud-xtk" class="metric-val mono">--</strong>
-            </div>
-            <div class="metric-cell">
-              <span class="kv-label">Prediksi Miss</span>
-              <strong id="hud-pred-miss" class="metric-val mono">--</strong>
-            </div>
-          </div>
-          <div class="impact-summary">
-            <span class="kv-label">Sim Impact Miss</span>
-            <strong id="hud-sim-miss" class="kv-val mono val-amber">--</strong>
-          </div>
-        </section>
-      </aside>
-
-      <section class="viewport-pane" aria-label="Visualisasi 3D Penerbangan">
-        <div id="viewport"></div>
-        <div class="viewport-legend" aria-label="Legenda penanda 3D">
-          <span class="leg-item"><i class="swatch" style="background:#2f81f7"></i>Jejak UAV</span>
-          <span class="leg-item"><i class="swatch" style="background:#38bdf8"></i>Vektor Angin / Hidung</span>
-          <span class="leg-item"><i class="swatch" style="background:#eceef2"></i>Titik Lepas</span>
-          <span class="leg-item"><i class="swatch" style="background:#d29922"></i>Prediksi / Impact</span>
-          <span class="leg-item"><i class="swatch" style="background:#e5534b"></i>Target Drop</span>
-        </div>
-        <div id="map-attrib" class="viewport-attrib">© Esri World Imagery</div>
-      </section>
-
-      <aside class="rail rail-right" id="rail-right" aria-label="Panel Target Drop dan Log GCS">
-        <section class="rail-section">
-          <div class="section-head">
-            <h2 class="section-title">Target Drop</h2>
-          </div>
-          <form id="target-form" class="target-form">
-            <div class="form-grid-2">
-              <label class="field">
-                <span>Latitude (deg)</span>
-                <input id="tgt-lat" type="text" value="-7.6181431" placeholder="-7.6181431 atau -7,6181431" required spellcheck="false" autocomplete="off" />
-              </label>
-              <label class="field">
-                <span>Longitude (deg)</span>
-                <input id="tgt-lon" type="text" value="112.8505379" placeholder="112.8505379" required spellcheck="false" autocomplete="off" />
-              </label>
-            </div>
-            <label class="field">
-              <span>Elevasi Tanah Rel. Home (m)</span>
-              <input id="tgt-alt" type="number" step="0.1" value="0.0" />
-            </label>
-            <button type="submit" id="btn-set-target" class="btn btn-primary btn-full">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="8" />
-                <circle cx="12" cy="12" r="2.5" />
-                <line x1="12" y1="2" x2="12" y2="5" />
-                <line x1="12" y1="19" x2="12" y2="22" />
-              </svg>
-              <span>Set Target Drop</span>
+        <div class="toolbar">
+          <div class="seg-group" role="group" aria-label="Mode Simulasi">
+            <button type="button" class="seg-btn active" data-mode="live">
+              LIVE
             </button>
-            <div class="btn-grid-2">
-              <button type="button" id="btn-sync-wp" class="btn">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <polyline points="23 4 23 10 17 10" />
-                  <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
-                </svg>
-                <span>Sync Misi</span>
-              </button>
-              <button type="button" id="btn-reset-drop" class="btn">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <polyline points="1 4 1 10 7 10" />
-                  <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
-                </svg>
-                <span>Reset Servo</span>
-              </button>
+            <button type="button" class="seg-btn" data-mode="replay">
+              REPLAY
+            </button>
+          </div>
+
+          <label class="ctrl-inline hidden" id="tlog-wrap">
+            <span>Log</span>
+            <select
+              id="tlog-select"
+              aria-label="Pilih file telemetry log"
+            ></select>
+          </label>
+
+          <div class="seg-group" role="group" aria-label="Mode Kamera">
+            <button type="button" class="seg-btn active" data-cam="orbit">
+              Orbit
+            </button>
+            <button type="button" class="seg-btn" data-cam="follow">
+              Follow
+            </button>
+            <button type="button" class="seg-btn" data-cam="chase">
+              Chase
+            </button>
+            <button type="button" class="seg-btn" data-cam="target">
+              Target
+            </button>
+            <button type="button" class="seg-btn" data-cam="top">Top</button>
+          </div>
+
+          <div class="seg-group" role="group" aria-label="Lapisan Peta">
+            <button type="button" class="seg-btn active" data-map="satellite">
+              Satelit
+            </button>
+            <button type="button" class="seg-btn" data-map="osm">OSM</button>
+            <button type="button" class="seg-btn" data-map="grid">Grid</button>
+          </div>
+
+          <div class="tool-actions">
+            <button
+              type="button"
+              id="true-scale-toggle"
+              class="btn btn-compact"
+              aria-pressed="false"
+              title="Ubah skala model wahana ke 1:1"
+            >
+              Skala 1:1
+            </button>
+            <button
+              type="button"
+              id="btn-focus-uav"
+              class="btn btn-icon"
+              title="Fokus kamera ke wahana"
+            >
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.75"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="7" />
+                <line x1="12" y1="2" x2="12" y2="6" />
+                <line x1="12" y1="18" x2="12" y2="22" />
+                <line x1="2" y1="12" x2="6" y2="12" />
+                <line x1="18" y1="12" x2="22" y2="12" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="status-cluster">
+          <span
+            id="fps-badge"
+            class="status-chip mono"
+            title="Render frame rate"
+            >-- fps</span
+          >
+          <span
+            id="wp-count-badge"
+            class="status-chip mono"
+            title="Jumlah waypoint aktif di FC"
+            >0 WP</span
+          >
+          <span id="conn-badge" class="status-chip chip-warn">
+            <i class="chip-dot" aria-hidden="true"></i>
+            <span id="conn-text">CONNECTING</span>
+          </span>
+
+          <div class="rail-toggles">
+            <button
+              type="button"
+              id="btn-toggle-left"
+              class="btn btn-icon active"
+              aria-pressed="true"
+              title="Tampilkan/sembunyikan panel telemetri"
+            >
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.75"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="3" y="4" width="18" height="16" rx="2" />
+                <line x1="9" y1="4" x2="9" y2="20" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              id="btn-toggle-right"
+              class="btn btn-icon active"
+              aria-pressed="true"
+              title="Tampilkan/sembunyikan panel target &amp; log"
+            >
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.75"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="3" y="4" width="18" height="16" rx="2" />
+                <line x1="15" y1="4" x2="15" y2="20" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main class="workbench" id="workbench">
+        <aside
+          class="rail rail-left"
+          id="rail-left"
+          aria-label="Panel Telemetri dan Panduan Drop"
+        >
+          <section class="rail-section">
+            <div class="section-head">
+              <h2 class="section-title">Status Wahana</h2>
+              <span id="hud-armed" class="state-pill pill-muted">DISARMED</span>
             </div>
-            <div id="target-feedback" class="target-feedback" role="status">
-              Target independen dari waypoint Mission Planner.
+            <div class="kv-row">
+              <div class="kv">
+                <span class="kv-label">Flight Mode</span>
+                <strong id="hud-mode" class="kv-val mono">--</strong>
+              </div>
+              <div class="kv">
+                <span class="kv-label">Waypoint</span>
+                <strong id="hud-wp" class="kv-val mono">--</strong>
+              </div>
+              <div class="kv">
+                <span class="kv-label">Servo 8</span>
+                <strong id="hud-servo" class="kv-val mono">--</strong>
+              </div>
             </div>
-          </form>
+          </section>
+
+          <section class="rail-section">
+            <div class="section-head">
+              <h2 class="section-title">Kinematika Penerbangan</h2>
+            </div>
+            <div class="metrics-grid">
+              <div class="metric-cell">
+                <span class="kv-label">Airspeed</span>
+                <strong id="hud-ias" class="metric-val mono">--</strong>
+              </div>
+              <div class="metric-cell">
+                <span class="kv-label">Groundspeed</span>
+                <strong id="hud-gs" class="metric-val mono">--</strong>
+              </div>
+              <div class="metric-cell">
+                <span class="kv-label">Alt AGL</span>
+                <strong id="hud-alt" class="metric-val mono">--</strong>
+              </div>
+              <div class="metric-cell">
+                <span class="kv-label">Heading</span>
+                <strong id="hud-hdg" class="metric-val mono">--</strong>
+              </div>
+            </div>
+          </section>
+
+          <section class="rail-section">
+            <div class="section-head">
+              <h2 class="section-title">Orientasi &amp; Angin</h2>
+            </div>
+            <div class="compass-row">
+              <svg
+                class="compass-svg"
+                viewBox="0 0 100 100"
+                aria-label="Kompas heading dan arah angin"
+              >
+                <circle
+                  cx="50"
+                  cy="50"
+                  r="42"
+                  fill="#121418"
+                  stroke="#272b33"
+                  stroke-width="1.5"
+                />
+                <circle
+                  cx="50"
+                  cy="50"
+                  r="30"
+                  fill="none"
+                  stroke="#1f232b"
+                  stroke-width="1"
+                  stroke-dasharray="2 3"
+                />
+                <text x="50" y="15" text-anchor="middle" class="cmp-cardinal">
+                  N
+                </text>
+                <text x="87" y="53" text-anchor="middle" class="cmp-cardinal">
+                  E
+                </text>
+                <text x="50" y="91" text-anchor="middle" class="cmp-cardinal">
+                  S
+                </text>
+                <text x="13" y="53" text-anchor="middle" class="cmp-cardinal">
+                  W
+                </text>
+                <g id="compass-wind" transform="rotate(0 50 50)" opacity="0.9">
+                  <line
+                    x1="50"
+                    y1="14"
+                    x2="50"
+                    y2="32"
+                    stroke="#7dd3fc"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                  />
+                  <polygon points="50,35 46,27 54,27" fill="#7dd3fc" />
+                </g>
+                <g id="compass-uav" transform="rotate(0 50 50)">
+                  <path
+                    d="M50 30 L54 45 L68 52 L68 55 L54 52 L53 64 L59 68 L59 71 L50 68 L41 71 L41 68 L47 64 L46 52 L32 55 L32 52 L46 45 Z"
+                    fill="#eceef2"
+                  />
+                </g>
+              </svg>
+              <div class="compass-readouts">
+                <div class="kv">
+                  <span class="kv-label">Attitude (R / P)</span>
+                  <strong id="hud-att" class="kv-val mono">--</strong>
+                </div>
+                <div class="kv">
+                  <span class="kv-label">Angin (Dari)</span>
+                  <strong id="hud-wind" class="kv-val mono">--</strong>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="rail-section">
+            <div class="section-head">
+              <h2 class="section-title">Panduan Dropping</h2>
+              <span id="hud-drop-stat" class="state-pill pill-muted"
+                >STANDBY</span
+              >
+            </div>
+            <div class="metrics-grid">
+              <div class="metric-cell">
+                <span class="kv-label">Jarak Rilis</span>
+                <strong id="hud-dist-rel" class="metric-val mono">--</strong>
+              </div>
+              <div class="metric-cell">
+                <span class="kv-label">Time-to-Go</span>
+                <strong id="hud-tgo" class="metric-val mono">--</strong>
+              </div>
+              <div class="metric-cell">
+                <span class="kv-label">Cross-Track</span>
+                <strong id="hud-xtk" class="metric-val mono">--</strong>
+              </div>
+              <div class="metric-cell">
+                <span class="kv-label">Prediksi Miss</span>
+                <strong id="hud-pred-miss" class="metric-val mono">--</strong>
+              </div>
+            </div>
+            <div class="impact-summary">
+              <span class="kv-label">Sim Impact Miss</span>
+              <strong id="hud-sim-miss" class="kv-val mono val-amber"
+                >--</strong
+              >
+            </div>
+          </section>
+        </aside>
+
+        <section class="viewport-pane" aria-label="Visualisasi 3D Penerbangan">
+          <div id="viewport"></div>
+          <div class="viewport-legend" aria-label="Legenda penanda 3D">
+            <span class="leg-item"
+              ><i class="swatch" style="background: #2f81f7"></i>Jejak UAV</span
+            >
+            <span class="leg-item"
+              ><i class="swatch" style="background: #38bdf8"></i>Vektor Angin /
+              Hidung</span
+            >
+            <span class="leg-item"
+              ><i class="swatch" style="background: #eceef2"></i>Titik
+              Lepas</span
+            >
+            <span class="leg-item"
+              ><i class="swatch" style="background: #d29922"></i>Prediksi /
+              Impact</span
+            >
+            <span class="leg-item"
+              ><i class="swatch" style="background: #e5534b"></i>Target
+              Drop</span
+            >
+          </div>
+          <div id="map-attrib" class="viewport-attrib">
+            © Esri World Imagery
+          </div>
         </section>
 
-        <section class="rail-section console-section">
-          <div class="section-head">
-            <h2 class="section-title">Console GCS (STATUSTEXT)</h2>
-            <button type="button" id="btn-clear-log" class="btn btn-text" title="Bersihkan log">Bersihkan</button>
-          </div>
-          <div id="status-log" class="log-list">
-            <div class="log-empty">Menunggu pesan STATUSTEXT dari autopilot...</div>
-          </div>
-        </section>
-      </aside>
-    </main>
+        <aside
+          class="rail rail-right"
+          id="rail-right"
+          aria-label="Panel Target Drop dan Log GCS"
+        >
+          <section class="rail-section">
+            <div class="section-head">
+              <h2 class="section-title">Target Drop</h2>
+            </div>
+            <form id="target-form" class="target-form">
+              <div class="form-grid-2">
+                <label class="field">
+                  <span>Latitude (deg)</span>
+                  <input
+                    id="tgt-lat"
+                    type="text"
+                    value="-7.6185007"
+                    placeholder="-7.6181431 atau -7,6181431"
+                    required
+                    spellcheck="false"
+                    autocomplete="off"
+                  />
+                </label>
+                <label class="field">
+                  <span>Longitude (deg)</span>
+                  <input
+                    id="tgt-lon"
+                    type="text"
+                    value="112.8459299"
+                    placeholder="112.8505379"
+                    required
+                    spellcheck="false"
+                    autocomplete="off"
+                  />
+                </label>
+              </div>
+              <label class="field">
+                <span>Elevasi Tanah Rel. Home (m)</span>
+                <input id="tgt-alt" type="number" step="0.1" value="0.0" />
+              </label>
+              <button
+                type="submit"
+                id="btn-set-target"
+                class="btn btn-primary btn-full"
+              >
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="8" />
+                  <circle cx="12" cy="12" r="2.5" />
+                  <line x1="12" y1="2" x2="12" y2="5" />
+                  <line x1="12" y1="19" x2="12" y2="22" />
+                </svg>
+                <span>Set Target Drop</span>
+              </button>
+              <div class="btn-grid-2">
+                <button type="button" id="btn-sync-wp" class="btn">
+                  <svg
+                    width="13"
+                    height="13"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <polyline points="23 4 23 10 17 10" />
+                    <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+                  </svg>
+                  <span>Sync Misi</span>
+                </button>
+                <button type="button" id="btn-reset-drop" class="btn">
+                  <svg
+                    width="13"
+                    height="13"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <polyline points="1 4 1 10 7 10" />
+                    <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
+                  </svg>
+                  <span>Reset Servo</span>
+                </button>
+              </div>
+              <div id="target-feedback" class="target-feedback" role="status">
+                Target independen dari waypoint Mission Planner.
+              </div>
+            </form>
+          </section>
 
-    <footer id="replay-bar" class="replay-bar hidden" aria-label="Kontrol Replay Log">
-      <button type="button" id="btn-play" class="btn btn-play">
-        <svg id="icon-play" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <rect x="6" y="4" width="4" height="16" rx="1" />
-          <rect x="14" y="4" width="4" height="16" rx="1" />
-        </svg>
-        <span id="lbl-play">Pause</span>
-      </button>
+          <section class="rail-section console-section">
+            <div class="section-head">
+              <h2 class="section-title">Console GCS (STATUSTEXT)</h2>
+              <button
+                type="button"
+                id="btn-clear-log"
+                class="btn btn-text"
+                title="Bersihkan log"
+              >
+                Bersihkan
+              </button>
+            </div>
+            <div id="status-log" class="log-list">
+              <div class="log-empty">
+                Menunggu pesan STATUSTEXT dari autopilot...
+              </div>
+            </div>
+          </section>
+        </aside>
+      </main>
 
-      <div class="timeline-wrap">
-        <div id="replay-markers" class="replay-markers" aria-hidden="true"></div>
-        <input id="timeline-slider" type="range" min="0" max="100" step="0.05" value="0" aria-label="Posisi waktu replay" />
-      </div>
+      <footer
+        id="replay-bar"
+        class="replay-bar hidden"
+        aria-label="Kontrol Replay Log"
+      >
+        <button type="button" id="btn-play" class="btn btn-play">
+          <svg
+            id="icon-play"
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="currentColor"
+            aria-hidden="true"
+          >
+            <rect x="6" y="4" width="4" height="16" rx="1" />
+            <rect x="14" y="4" width="4" height="16" rx="1" />
+          </svg>
+          <span id="lbl-play">Pause</span>
+        </button>
 
-      <span id="time-label" class="time-label mono">00:00.0 / 00:00.0</span>
+        <div class="timeline-wrap">
+          <div
+            id="replay-markers"
+            class="replay-markers"
+            aria-hidden="true"
+          ></div>
+          <input
+            id="timeline-slider"
+            type="range"
+            min="0"
+            max="100"
+            step="0.05"
+            value="0"
+            aria-label="Posisi waktu replay"
+          />
+        </div>
 
-      <div class="seg-group" role="group" aria-label="Kecepatan Replay">
-        <button type="button" class="seg-btn speed-btn" data-speed="0.25">0.25x</button>
-        <button type="button" class="seg-btn speed-btn" data-speed="0.5">0.5x</button>
-        <button type="button" class="seg-btn speed-btn active" data-speed="1">1x</button>
-        <button type="button" class="seg-btn speed-btn" data-speed="2">2x</button>
-        <button type="button" class="seg-btn speed-btn" data-speed="4">4x</button>
-      </div>
-    </footer>
-  </div>
-  <script type="module" src="/src/main.js"></script>
-</body>
+        <span id="time-label" class="time-label mono">00:00.0 / 00:00.0</span>
+
+        <div class="seg-group" role="group" aria-label="Kecepatan Replay">
+          <button type="button" class="seg-btn speed-btn" data-speed="0.25">
+            0.25x
+          </button>
+          <button type="button" class="seg-btn speed-btn" data-speed="0.5">
+            0.5x
+          </button>
+          <button type="button" class="seg-btn speed-btn active" data-speed="1">
+            1x
+          </button>
+          <button type="button" class="seg-btn speed-btn" data-speed="2">
+            2x
+          </button>
+          <button type="button" class="seg-btn speed-btn" data-speed="4">
+            4x
+          </button>
+        </div>
+      </footer>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
 </html>

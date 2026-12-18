@@ -12,9 +12,9 @@
     "semantic_hash": ""
   },
   "bridge/server.py": {
-    "mtime": 1797251807.2277596,
-    "seen": 1797404778.3648057,
-    "ast_hash": "a36bb40c7e7e1853f09b503761e08baa",
+    "mtime": 1797515190.4780214,
+    "seen": 1797515434.0151002,
+    "ast_hash": "bf1e7dc601db3b1019cc945af97fb81c",
     "semantic_hash": ""
   },
   "bridge/tlog_io.py": {
@@ -24,15 +24,15 @@
     "semantic_hash": ""
   },
   "lua/drop_calc.lua": {
-    "mtime": 1797404740.6887536,
-    "seen": 1797404778.3648288,
-    "ast_hash": "dc1370a9e759fa1560a7f3b4ccb09184",
+    "mtime": 1797578542.2224133,
+    "seen": 1797578579.0714812,
+    "ast_hash": "2f043b7a1a410cca9e8582e9c71b29c1",
     "semantic_hash": ""
   },
   "lua/modules/drop_config.lua": {
-    "mtime": 1797404740.555611,
-    "seen": 1797404778.3648355,
-    "ast_hash": "276f4b2644328c14b0d989454172105f",
+    "mtime": 1797578529.4527617,
+    "seen": 1797578579.0714853,
+    "ast_hash": "4df83a63ceb42dc1478eb9fe44190134",
     "semantic_hash": ""
   },
   "model/__init__.py": {
@@ -60,9 +60,9 @@
     "semantic_hash": ""
   },
   "start.ps1": {
-    "mtime": 1797402036.8714495,
-    "seen": 1797404778.364869,
-    "ast_hash": "af3fc675e4ac40758bd1c058aeeb00c9",
+    "mtime": 1797495869.881279,
+    "seen": 1797515434.0151355,
+    "ast_hash": "ca32f84f63a8cd7ffd42863563c23504",
     "semantic_hash": ""
   },
   "start.sh": {
@@ -78,8 +78,8 @@
     "semantic_hash": ""
   },
   "tests/test_viewer_math.mjs": {
-    "mtime": 1797251807.257527,
-    "seen": 1797404778.3648875,
+    "mtime": 1797501057.7466242,
+    "seen": 1797515434.0151458,
     "ast_hash": "270a858f1bf1c05454300d9a84724f01",
     "semantic_hash": ""
   },
@@ -96,9 +96,9 @@
     "semantic_hash": ""
   },
   "tests/verify_stage3_e2e.py": {
-    "mtime": 1797251807.259594,
-    "seen": 1797404778.3649063,
-    "ast_hash": "a66c25050f5be072d6c469df01528908",
+    "mtime": 1797515857.3340201,
+    "seen": 1797515923.299474,
+    "ast_hash": "836fc672fa5917dbbbcc8d117e48e590",
     "semantic_hash": ""
   },
   "viewer/package.json": {
@@ -126,14 +126,14 @@
     "semantic_hash": ""
   },
   "viewer/src/physics.js": {
-    "mtime": 1797251807.270543,
-    "seen": 1797404778.364957,
+    "mtime": 1797501057.7476301,
+    "seen": 1797515434.0151834,
     "ast_hash": "6e40b6c1eca52927b3643e680d6df990",
     "semantic_hash": ""
   },
   "viewer/src/scene.js": {
-    "mtime": 1797251807.270543,
-    "seen": 1797404778.3649638,
+    "mtime": 1797501057.749725,
+    "seen": 1797515434.0151868,
     "ast_hash": "03805a212946fcbbe9bb3241646c2f84",
     "semantic_hash": ""
   },
@@ -156,8 +156,8 @@
     "semantic_hash": ""
   },
   "viewer/index.html": {
-    "mtime": 1797251807.260679,
-    "seen": 1797404778.3650138,
+    "mtime": 1797501057.7476301,
+    "seen": 1797515434.0152133,
     "ast_hash": "aa7977f400a6767e218208639b54ce1d",
     "semantic_hash": ""
   },

@@ -199,3 +199,39 @@ def test_wind_normalization_and_safety_configs() -> None:
     assert "DRP_RHO" in lua_txt
     assert "rel_xtk" in lua_txt
     assert "set_servo_release(is_armed, alt_rel_home, h_agl, in_takeoff, takeoff_cleared)" in lua_txt
+
+
+def test_wp_target_mode_and_emergency_failsafe_config() -> None:
+    """Verifikasi parameter DRP_TGT_WP, fallback emergency 3-lapis, dan sinkronisasi Bridge."""
+    cfg_txt = (REPO_ROOT / "lua" / "modules" / "drop_config.lua").read_text(encoding="utf-8")
+    assert "default_lat_e7 = -76185007" in cfg_txt
+    assert "default_lon_e7 = 1128459299" in cfg_txt
+    assert "default_tgt_wp = 0" in cfg_txt
+    assert "wp_poll_ms = 500" in cfg_txt
+    assert "min_tgo_s = -1.5" in cfg_txt
+    assert "near_tgt_ahead_m = 30.0" in cfg_txt
+    assert "near_tgt_past_m = 25.0" in cfg_txt
+    assert "max_crosstrack_m = 25.0" in cfg_txt
+    assert "max_roll_deg = 25.0" in cfg_txt
+    assert "drop_wp_index" not in cfg_txt
+
+    lua_txt = (REPO_ROOT / "lua" / "drop_calc.lua").read_text(encoding="utf-8")
+    assert 'param:add_table(PARAM_TABLE_KEY, "DRP_", 8)' in lua_txt
+    assert '"TGT_WP"' in lua_txt
+    assert "mission:get_item(" in lua_txt
+    assert "mission:num_commands()" in lua_txt
+    assert "(cur_wp == active_tgt_wp) or (cur_wp == active_tgt_wp + 1)" in lua_txt
+    assert "drop_wp_index" not in lua_txt
+    assert "wind_vec and wind_vec:x() or 0.0" in lua_txt
+    assert "DROP: EMERGENCY RELEASE (NO-RK4)!" in lua_txt
+
+    runtime = BridgeRuntime(
+        mode="live",
+        mavlink_addr="udpin:127.0.0.1:14551",
+        tlog_path=None,
+        mission_path=REPO_ROOT / "sitl" / "mission_drop.waypoints",
+        record_live=False,
+    )
+    runtime.set_target("-7.6181431", "112.8505379", alt_rel_home_m=0.0)
+    assert "DRP_TGT_WP" in runtime._pending_params
+    assert runtime._pending_params["DRP_TGT_WP"]["value"] == 0.0

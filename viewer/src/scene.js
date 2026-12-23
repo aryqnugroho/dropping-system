@@ -640,20 +640,10 @@ export class DropScene3D {
     this.targetGroup.add(tgtLbl);
   }
 
-  _triggerDropFromFrame(frame, acNed, { useInterpolatedPos = false } = {}) {
-    let n0 = acNed.n;
-    let e0 = acNed.e;
-    let hAgl0 = frame.alt_agl_m;
-
-    if (useInterpolatedPos && this.hasTelemetry) {
-      const renN = -this.renderPos.z;
-      const renE = this.renderPos.x;
-      if (Math.hypot(renN - n0, renE - e0) > 1.5) {
-        n0 = renN;
-        e0 = renE;
-        hAgl0 = this.renderPos.y;
-      }
-    }
+  _triggerDropFromFrame(frame, acNed, { releaseClockMs = null } = {}) {
+    const n0 = acNed.n;
+    const e0 = acNed.e;
+    const hAgl0 = frame.alt_agl_m;
 
     const drp = frame.drop || {};
     const rho =
@@ -701,6 +691,7 @@ export class DropScene3D {
 
     this.dropEvent = {
       tReleaseS: this.hasTelemetry ? Math.min(frame.t_rel_s, this.renderSimTimeS) : frame.t_rel_s,
+      releaseClockMs,
       sim,
       simMissTotal,
       simMissAlong,
@@ -840,7 +831,9 @@ export class DropScene3D {
       frame.armed &&
       frame.alt_agl_m > 30.0
     ) {
-      this._triggerDropFromFrame(frame, acNed, { useInterpolatedPos: true });
+      const releaseClockMs =
+        this.motion.lastPosClockBootMs > 0 ? this.motion.lastPosClockBootMs : null;
+      this._triggerDropFromFrame(frame, acNed, { releaseClockMs });
     }
     this.lastServo8 = s8;
 
@@ -880,14 +873,19 @@ export class DropScene3D {
 
   _updateDropVisualsAtTime(simTimeS) {
     if (!this.dropEvent) return;
-    if (simTimeS < this.dropEvent.tReleaseS) {
+    const useLiveClock =
+      this.dropEvent.releaseClockMs != null &&
+      this.motion.liveClockMs != null;
+    const elapsed = useLiveClock
+      ? (this.motion.liveClockMs - this.dropEvent.releaseClockMs) / 1000
+      : simTimeS - this.dropEvent.tReleaseS;
+    if (elapsed < 0) {
       this.payloadMesh.visible = false;
       this.dropArcLine.visible = false;
       this.simImpactGroup.visible = false;
       this.missLine.visible = false;
       return;
     }
-    const elapsed = simTimeS - this.dropEvent.tReleaseS;
     const sample = sampleDropTrajectory(this.dropEvent.sim, elapsed);
     if (!sample) return;
 

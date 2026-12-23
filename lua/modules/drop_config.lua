@@ -17,7 +17,7 @@ local M = {
 
     -- Servo pelepasan (Pixhawk 6C Mini PWM8 -> SERVO8_FUNCTION = 94 / k_scripting1)
     servo = {
-        func_num = 5,
+        func_num = 94,
         pwm_locked = 1975,
         pwm_release = 1200,
         delay_s = 0.15,
@@ -77,7 +77,7 @@ local M = {
     -- Mode uji darat/kampus tanpa gate (buka servo langsung saat masuk radius target)
     -- PENTING: Set enabled = false sebelum terbang kompetisi!
     simple_wp_test = {
-        enabled = true,
+        enabled = false,
         radius_m = 5.0,
         require_armed = false,
         require_auto = false,

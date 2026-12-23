@@ -58,3 +58,18 @@ export function nedEulerToThreeQuaternion(rollRad, pitchRad, yawRad, out = null)
   }
   return new THREE.Quaternion().setFromRotationMatrix(_rThree);
 }
+
+/**
+ * Konversi THREE.Quaternion di frame Three.js kembali ke sudut Euler NED
+ * (roll, pitch, yaw dalam radian, urutan ZYX intrinsik).
+ */
+export function threeQuaternionToNedEuler(quat, out = null) {
+  _rThree.makeRotationFromQuaternion(quat);
+  _rNed.copy(_MT).multiply(_rThree).multiply(_M);
+  _euler.setFromRotationMatrix(_rNed, "ZYX");
+  const target = out || { roll: 0, pitch: 0, yaw: 0 };
+  target.roll = _euler.x;
+  target.pitch = _euler.y;
+  target.yaw = _euler.z;
+  return target;
+}

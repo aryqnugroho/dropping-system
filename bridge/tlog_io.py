@@ -52,6 +52,7 @@ def make_empty_state() -> Dict[str, Any]:
         "airspeed": 0.0,
         "groundspeed": 0.0,
         "heading_deg": 0.0,
+        "throttle": 0,
         "wind_n": 0.0,
         "wind_e": 0.0,
         "wind_from_deg": 0.0,
@@ -123,6 +124,7 @@ def apply_mavlink_message(
         state["airspeed"] = float(msg.airspeed)
         state["groundspeed"] = float(msg.groundspeed)
         state["heading_deg"] = float(msg.heading)
+        state["throttle"] = int(getattr(msg, "throttle", 0) or 0)
     elif mtype == "WIND":
         # WIND.direction adalah arah ASAL angin (true deg, bisa bernilai [-180..180])
         wdir = float(msg.direction)
@@ -202,7 +204,9 @@ def load_tlog_timeline(path: Path, sample_hz: float = 30.0) -> TlogTimeline:
     t0: Optional[float] = None
     last_emit_t: float = -1.0
     sample_dt = 1.0 / sample_hz
-    prev_servo8 = 1100
+    prev_servo8: Optional[int] = None
+    prev_drp_stat = 0.0
+    seen_drp_stat = False
     tlog_home: Optional[Dict[str, Any]] = None
     first_pos_home: Optional[Dict[str, Any]] = None
 
@@ -244,9 +248,24 @@ def load_tlog_timeline(path: Path, sample_hz: float = 30.0) -> TlogTimeline:
                     "alt_m": float(state["alt_msl_m"]),
                 }
 
-            cur_s8 = int(state["servo8_pwm"])
-            crossed_release = prev_servo8 < 1700 <= cur_s8
-            prev_servo8 = cur_s8
+            crossed_release = False
+            if "DRP_STAT" in state["drop"]:
+                seen_drp_stat = True
+                cur_stat = float(state["drop"]["DRP_STAT"])
+                crossed_release = prev_drp_stat < 3.0 <= cur_stat
+                prev_drp_stat = cur_stat
+            elif not seen_drp_stat and mtype == "SERVO_OUTPUT_RAW":
+                cur_s8 = int(state["servo8_pwm"])
+                crossed_release = (
+                    prev_servo8 is not None
+                    and abs(cur_s8 - prev_servo8) >= 300
+                    and bool(state["armed"])
+                    and float(state["alt_agl_m"]) > 30.0
+                )
+
+            if mtype == "SERVO_OUTPUT_RAW":
+                prev_servo8 = int(state["servo8_pwm"])
+
             if crossed_release:
                 release_times_s.append(round(t_rel, 3))
 

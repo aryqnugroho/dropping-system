@@ -17,6 +17,8 @@
     "cd": 1.05,
     "servo_delay_s": 0.15,
     "rho": 1.225,
+    "servoPwmLocked": 1975,
+    "servoPwmRelease": 1200,
     "releasePwmThreshold": 1700,
     "visualScale": 11.0
   },

@@ -2,10 +2,21 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import * as THREE from "../viewer/node_modules/three/build/three.module.js";
-import { degE7ToNED, nedEulerToThreeQuaternion, nedToThree } from "../viewer/src/coords.js";
+import {
+  degE7ToNED,
+  nedEulerToThreeQuaternion,
+  nedToThree,
+  threeQuaternionToNedEuler
+} from "../viewer/src/coords.js";
 import { formatE7, parseCoordToE7, trySplitCoordPair } from "../viewer/src/coordParser.js";
 import { MotionEngine } from "../viewer/src/motionEngine.js";
-import { computeCdArea, sampleDropTrajectory, simulateDropTrajectory } from "../viewer/src/physics.js";
+import {
+  computeCdArea,
+  isDropReleased,
+  isServoReleased,
+  sampleDropTrajectory,
+  simulateDropTrajectory
+} from "../viewer/src/physics.js";
 
 const cfg = JSON.parse(
   fs.readFileSync(path.resolve("viewer/public/viewer_config.json"), "utf-8")
@@ -34,6 +45,22 @@ assert.ok(nosePitch.y > 0.25, `Pitch up should raise nose +Y: ${nosePitch.toArra
 const qRollRight = nedEulerToThreeQuaternion(THREE.MathUtils.degToRad(30), 0, 0);
 const rightRoll = new THREE.Vector3(1, 0, 0).applyQuaternion(qRollRight);
 assert.ok(rightRoll.y < -0.45, `Roll right should drop right wing -Y: ${rightRoll.toArray()}`);
+
+// Inverse round-trip: quaternion -> NED Euler
+const testAttitudes = [
+  [25, -12, 135],
+  [-30, 18, -45]
+];
+for (const [rDeg, pDeg, yDeg] of testAttitudes) {
+  const rIn = THREE.MathUtils.degToRad(rDeg);
+  const pIn = THREE.MathUtils.degToRad(pDeg);
+  const yIn = THREE.MathUtils.degToRad(yDeg);
+  const q = nedEulerToThreeQuaternion(rIn, pIn, yIn);
+  const out = threeQuaternionToNedEuler(q);
+  assert.ok(Math.abs(out.roll - rIn) < 1e-5, `Roll round-trip failed for ${rDeg}: ${out.roll}`);
+  assert.ok(Math.abs(out.pitch - pIn) < 1e-5, `Pitch round-trip failed for ${pDeg}: ${out.pitch}`);
+  assert.ok(Math.abs(out.yaw - yIn) < 1e-5, `Yaw round-trip failed for ${yDeg}: ${out.yaw}`);
+}
 
 // 3. Cek degE7 -> NED -> Three.js (WP5 Target ke Timur Home)
 const wp5Ned = degE7ToNED(-79770000, 1105685000, 60.0, -79770000, 1105640000);
@@ -83,6 +110,7 @@ assert.ok(
 );
 assert.equal(simDelayed.trajectory[simDelayed.trajectory.length - 1].d, -5.0);
 
+<<<<<<< Updated upstream
 const simClimbDelayed = simulateDropTrajectory({
   n0: 0,
   e0: 440,
@@ -121,6 +149,20 @@ assert.ok(
 );
 
 // 6. Cek coordParser (titik, koma Indonesia, DMS, hemisfer, paste pair)
+=======
+// 6. Cek deteksi rilis polaritas servo (normal & terbalik) + prioritas DRP_STAT
+assert.equal(isServoReleased(1975, { servoPwmLocked: 1975, servoPwmRelease: 1200 }), false);
+assert.equal(isServoReleased(1200, { servoPwmLocked: 1975, servoPwmRelease: 1200 }), true);
+assert.equal(isServoReleased(1100, { servoPwmLocked: 1100, servoPwmRelease: 1900 }), false);
+assert.equal(isServoReleased(1900, { servoPwmLocked: 1100, servoPwmRelease: 1900 }), true);
+assert.equal(isDropReleased({ servo8_pwm: 1975, drop: { DRP_STAT: 2 } }, cfg.payload), false);
+assert.equal(isDropReleased({ servo8_pwm: 1975, drop: { DRP_STAT: 3 } }, cfg.payload), true);
+assert.equal(isDropReleased({ servo8_pwm: 1975, drop: { DRP_STAT: 4 } }, cfg.payload), true);
+assert.equal(isDropReleased({ servo8_pwm: 1975, drop: {} }, cfg.payload), false);
+assert.equal(isDropReleased({ servo8_pwm: 1200, drop: {} }, cfg.payload), true);
+
+// 7. Cek coordParser (titik, koma Indonesia, DMS, hemisfer, paste pair)
+>>>>>>> Stashed changes
 assert.equal(parseCoordToE7("-7.6181431"), -76181431);
 assert.equal(parseCoordToE7("-7,6179999"), -76179999);
 assert.equal(formatE7(-76179999), "-7.6179999");

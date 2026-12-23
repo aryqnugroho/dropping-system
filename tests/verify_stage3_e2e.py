@@ -184,6 +184,19 @@ def test_wind_normalization_and_safety_configs() -> None:
     apply_mavlink_message(state, DummyWind(-180.0, 0.0))
     assert state["wind_from_deg"] == pytest.approx(180.0, abs=1e-6)
 
+    class DummyVfrHud:
+        def __init__(self, airspeed: float, groundspeed: float, heading: float, throttle: int) -> None:
+            self.airspeed = airspeed
+            self.groundspeed = groundspeed
+            self.heading = heading
+            self.throttle = throttle
+
+        def get_type(self) -> str:
+            return "VFR_HUD"
+
+    apply_mavlink_message(state, DummyVfrHud(19.5, 21.0, 92.0, 64))
+    assert state["throttle"] == 64
+
     parm_txt = (REPO_ROOT / "sitl" / "lela_drop.parm").read_text(encoding="utf-8")
     assert "SERIAL1_BAUD     921" in parm_txt
     assert "SR1_EXTRA1      30" in parm_txt

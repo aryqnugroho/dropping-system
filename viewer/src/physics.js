@@ -175,3 +175,29 @@ export function sampleDropTrajectory(simResult, elapsedS) {
     d: a.d + alpha * (b.d - a.d)
   };
 }
+
+/**
+ * Deteksi apakah nilai PWM servo sudah berada di posisi rilis,
+ * mendukung polaritas normal (locked < release) maupun terbalik (locked > release).
+ */
+export function isServoReleased(pwm, payloadCfg) {
+  const locked = Number(payloadCfg?.servoPwmLocked);
+  const release = Number(payloadCfg?.servoPwmRelease);
+  if (Number.isFinite(locked) && Number.isFinite(release) && Math.abs(release - locked) >= 100) {
+    const mid = 0.5 * (locked + release);
+    return release > locked ? pwm >= mid : pwm <= mid;
+  }
+  return pwm >= (payloadCfg?.releasePwmThreshold || 1700);
+}
+
+/**
+ * Status rilis otoritatif untuk animasi drop:
+ * utamakan DRP_STAT dari skrip Lua FC (>= 3 berarti rilis), lalu fallback ke PWM servo.
+ */
+export function isDropReleased(frame, payloadCfg) {
+  const drpStat = frame?.drop?.DRP_STAT;
+  if (drpStat !== undefined && drpStat !== null && Number.isFinite(Number(drpStat))) {
+    return Number(drpStat) >= 3;
+  }
+  return isServoReleased(Number(frame?.servo8_pwm ?? 0), payloadCfg);
+}

@@ -5,6 +5,7 @@ import {
   parseCoordToE7,
   trySplitCoordPair
 } from "./coordParser.js";
+import { FlightHud } from "./hud.js";
 import { DropScene3D } from "./scene.js";
 
 const STAT_LABELS = {
@@ -22,17 +23,10 @@ const MAP_ATTRIB = {
   grid: ""
 };
 
-const PAUSE_ICON =
-  '<rect x="6" y="4" width="4" height="16" rx="1"></rect><rect x="14" y="4" width="4" height="16" rx="1"></rect>';
-const PLAY_ICON =
-  '<polygon points="6,4 20,12 6,20"></polygon>';
-
-function fmtTime(sec) {
-  const s = Math.max(0, sec || 0);
-  const m = Math.floor(s / 60);
-  const rem = (s % 60).toFixed(1).padStart(4, "0");
-  return `${String(m).padStart(2, "0")}:${rem}`;
-}
+const EXPAND_ICON =
+  '<polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line>';
+const DOCK_ICON =
+  '<polyline points="4 14 10 14 10 20"></polyline><polyline points="20 10 14 10 14 4"></polyline><line x1="14" y1="10" x2="21" y2="3"></line><line x1="3" y1="21" x2="10" y2="14"></line>';
 
 function setText(el, val) {
   if (el && el.textContent !== val) {
@@ -59,25 +53,19 @@ async function boot() {
   const elFpsBadge = document.getElementById("fps-badge");
   const elWpBadge = document.getElementById("wp-count-badge");
 
-  const elModeBtns = document.querySelectorAll("[data-mode]");
   const elCamBtns = document.querySelectorAll("[data-cam]");
   const elMapBtns = document.querySelectorAll("[data-map]");
   const elMapAttrib = document.getElementById("map-attrib");
-  const elTlogWrap = document.getElementById("tlog-wrap");
-  const elTlogSelect = document.getElementById("tlog-select");
   const elTrueScale = document.getElementById("true-scale-toggle");
   const elFocusUav = document.getElementById("btn-focus-uav");
   const elToggleLeft = document.getElementById("btn-toggle-left");
   const elToggleRight = document.getElementById("btn-toggle-right");
 
-  const elReplayBar = document.getElementById("replay-bar");
-  const elPlayBtn = document.getElementById("btn-play");
-  const elPlayIcon = document.getElementById("icon-play");
-  const elPlayLbl = document.getElementById("lbl-play");
-  const elTimeline = document.getElementById("timeline-slider");
-  const elReplayMarkers = document.getElementById("replay-markers");
-  const elTimeLabel = document.getElementById("time-label");
-  const elSpeedBtns = document.querySelectorAll(".speed-btn");
+  const elHudDockHost = document.getElementById("hud-dock-host");
+  const elHudFloatHost = document.getElementById("hud-float-host");
+  const elHudCard = document.getElementById("hud-card");
+  const elHudExpandBtn = document.getElementById("btn-hud-expand");
+  const elHudExpandIcon = document.getElementById("icon-hud-expand");
 
   const elLogList = document.getElementById("status-log");
   const elClearLogBtn = document.getElementById("btn-clear-log");
@@ -103,6 +91,8 @@ async function boot() {
     att: document.getElementById("hud-att"),
     wind: document.getElementById("hud-wind"),
     wp: document.getElementById("hud-wp"),
+    throttle: document.getElementById("hud-throttle"),
+    throttleBar: document.getElementById("hud-throttle-bar"),
     servo: document.getElementById("hud-servo"),
     dropStat: document.getElementById("hud-drop-stat"),
     distRel: document.getElementById("hud-dist-rel"),
@@ -113,6 +103,25 @@ async function boot() {
     payloadSpec: document.getElementById("payload-spec")
   };
 
+  const flightHud = new FlightHud({
+    canvas: document.getElementById("hud-canvas"),
+    videoEl: document.getElementById("hud-video"),
+    mjpegEl: document.getElementById("hud-mjpeg"),
+    placeholderEl: document.getElementById("hud-cam-placeholder"),
+    camControlsEl: document.getElementById("hud-cam-controls"),
+    camStatusEl: document.getElementById("hud-cam-status"),
+    sourceTabs: document.querySelectorAll("[data-cam-src]"),
+    localPaneEl: document.getElementById("hud-local-pane"),
+    urlPaneEl: document.getElementById("hud-url-pane"),
+    deviceSelect: document.getElementById("hud-cam-device"),
+    refreshDevBtn: document.getElementById("btn-hud-refresh-dev"),
+    localToggleBtn: document.getElementById("btn-hud-local-toggle"),
+    urlInput: document.getElementById("hud-cam-url"),
+    protoSelect: document.getElementById("hud-cam-proto"),
+    urlToggleBtn: document.getElementById("btn-hud-url-toggle"),
+    bgModeBtns: document.querySelectorAll("[data-hud-bg]")
+  });
+
   const p = config.payload;
   hud.payloadSpec.textContent =
     `${p.mass_kg.toFixed(2)} kg | ${(p.length_m * 100).toFixed(1)}×${(p.width_m * 100).toFixed(1)}×${(p.height_m * 100).toFixed(1)} cm | Cd=${p.cd}`;
@@ -122,19 +131,41 @@ async function boot() {
   });
 
   let ws = null;
-  let currentMode = "live";
-  let isPlaying = true;
-  let replaySpeed = 1.0;
-  let localReplayActive = false;
-  let replayFetchGen = 0;
-  let userSeeking = false;
-  let lastTlogKey = null;
   let lastHudPaintMs = 0;
   let lastDiscreteKey = "";
   let lastCompassHdg = -999;
   let lastCompassWind = -999;
   let targetFormDirty = false;
   let targetHydratedOnce = false;
+  let requestedLiveOnce = false;
+  let hudExpanded = false;
+
+  let latestTelemetry = {
+    airspeed: 0,
+    groundspeed: 0,
+    alt_agl_m: 0,
+    heading_deg: 10,
+    throttle: 0,
+    mode: "--",
+    armed: false,
+    wp_seq: 0
+  };
+
+  scene3d.setOnRenderFrame(({ hasTelemetry, euler, altAglM }) => {
+    const yawDeg = ((euler.yaw * 180) / Math.PI + 360) % 360;
+    flightHud.render({
+      rollRad: euler.roll,
+      pitchRad: euler.pitch,
+      headingDeg: hasTelemetry ? yawDeg : (latestTelemetry.heading_deg ?? 10),
+      airspeed: latestTelemetry.airspeed ?? 0,
+      groundspeed: latestTelemetry.groundspeed ?? 0,
+      altAglM: hasTelemetry ? altAglM : (latestTelemetry.alt_agl_m ?? 0),
+      throttle: latestTelemetry.throttle ?? 0,
+      mode: latestTelemetry.mode || "--",
+      armed: Boolean(latestTelemetry.armed),
+      wpSeq: latestTelemetry.wp_seq ?? 0
+    });
+  });
 
   function setFeedback(text, kind = "neutral") {
     elTargetFeedback.textContent = text;
@@ -164,52 +195,10 @@ async function boot() {
     elLogList.innerHTML = '<div class="log-empty">Log dibersihkan. Menunggu pesan baru...</div>';
   }
 
-  function renderReleaseMarkers(releaseTimes, durationS) {
-    elReplayMarkers.innerHTML = "";
-    if (!Array.isArray(releaseTimes) || !durationS || durationS <= 0) return;
-    for (const tRel of releaseTimes) {
-      const pct = Math.max(0, Math.min(100, (tRel / durationS) * 100));
-      const dot = document.createElement("span");
-      dot.className = "replay-marker";
-      dot.style.left = `${pct.toFixed(2)}%`;
-      elReplayMarkers.appendChild(dot);
-    }
-  }
-
   function sendCmd(obj) {
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(obj));
     }
-  }
-
-  function syncModeButtons(mode) {
-    currentMode = mode;
-    elModeBtns.forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.mode === mode);
-    });
-    elTlogWrap.classList.toggle("hidden", mode !== "replay");
-    elReplayBar.classList.toggle("hidden", mode !== "replay");
-  }
-
-  function updateReplayControls(playing, speed, tNow, duration) {
-    isPlaying = Boolean(playing);
-    if (speed) replaySpeed = Number(speed);
-    scene3d.setPlaybackState({ mode: currentMode, playing: isPlaying, speed: replaySpeed });
-
-    setText(elPlayLbl, isPlaying ? "Pause" : "Play");
-    const wantIcon = isPlaying ? PAUSE_ICON : PLAY_ICON;
-    if (elPlayIcon.innerHTML !== wantIcon) {
-      elPlayIcon.innerHTML = wantIcon;
-    }
-
-    elSpeedBtns.forEach((btn) => {
-      btn.classList.toggle("active", Math.abs(Number(btn.dataset.speed) - replaySpeed) < 0.05);
-    });
-    if (!userSeeking && duration > 0) {
-      elTimeline.max = duration.toFixed(2);
-      elTimeline.value = (tNow || 0).toFixed(2);
-    }
-    setText(elTimeLabel, `${fmtTime(tNow)} / ${fmtTime(duration)}`);
   }
 
   function updateCompass(hdgDeg, windFromDeg, windSpd) {
@@ -238,6 +227,7 @@ async function boot() {
 
     const drp = f.drop || {};
     const statKey = drp.DRP_STAT !== undefined ? String(Math.round(drp.DRP_STAT)) : "0";
+    const thr = Math.max(0, Math.min(100, Math.round(Number(f.throttle || 0))));
     const discreteKey = `${f.mode}|${f.armed}|${f.wp_seq}|${statKey}`;
     const nowMs = performance.now();
 
@@ -263,6 +253,11 @@ async function boot() {
     setText(hud.att, `${rDeg.toFixed(1)}° / ${pDeg.toFixed(1)}°`);
     setText(hud.wind, wSpd >= 0.1 ? `${wSpd.toFixed(1)} m/s @ ${wFromNorm}°` : "0.0 m/s @ --");
     setText(hud.wp, `WP ${f.wp_seq ?? 0}`);
+    setText(hud.throttle, `${thr}%`);
+    if (hud.throttleBar) {
+      hud.throttleBar.style.width = `${thr}%`;
+      hud.throttleBar.style.background = thr >= 85 ? "var(--warn)" : "var(--accent)";
+    }
     setText(hud.servo, `${f.servo8_pwm ?? 1100} µs`);
 
     updateCompass(f.heading_deg, f.wind_from_deg, f.wind_speed);
@@ -286,41 +281,24 @@ async function boot() {
     }
   }
 
-  scene3d.setOnReplayFrame((frame, tNow, duration, playing, dropEvt, forcePaint) => {
-    if (!localReplayActive) return;
-    updateReplayControls(playing, replaySpeed, tNow, duration);
-    renderTelemetryHud(frame, dropEvt, forcePaint);
-  });
-
-  async function loadLocalReplayTimeline() {
-    const gen = ++replayFetchGen;
-    try {
-      const resp = await fetch("/api/replay_timeline");
-      if (!resp.ok || gen !== replayFetchGen) return;
-      const tl = await resp.json();
-      if (gen !== replayFetchGen || currentMode !== "replay") return;
-      localReplayActive = true;
-      replaySpeed = 1.0;
-      scene3d.setReplayTimeline(tl);
-      renderReleaseMarkers(tl.release_times_s, tl.duration_s);
-      updateReplayControls(true, replaySpeed, 0, tl.duration_s || 0);
-      sendCmd({ action: "pause" });
-    } catch (err) {
-      console.error("Gagal memuat replay timeline lokal:", err);
-      localReplayActive = false;
-    }
-  }
-
-  function togglePlayPause() {
-    if (localReplayActive) {
-      if (!isPlaying && scene3d.renderSimTimeS >= scene3d.replayDurationS - 0.01) {
-        scene3d.setReplayTime(0, { snap: true });
-      }
-      isPlaying = !isPlaying;
-      updateReplayControls(isPlaying, replaySpeed, scene3d.renderSimTimeS, scene3d.replayDurationS);
+  function setHudExpanded(expanded) {
+    hudExpanded = Boolean(expanded);
+    if (hudExpanded) {
+      elHudFloatHost.classList.remove("hidden");
+      elHudFloatHost.appendChild(elHudCard);
+      elHudDockHost.classList.add("hidden");
     } else {
-      sendCmd({ action: isPlaying ? "pause" : "play" });
+      elHudDockHost.classList.remove("hidden");
+      elHudDockHost.appendChild(elHudCard);
+      elHudFloatHost.classList.add("hidden");
     }
+    elHudExpandBtn.classList.toggle("active", hudExpanded);
+    elHudExpandBtn.setAttribute("aria-pressed", String(hudExpanded));
+    elHudExpandBtn.title = hudExpanded
+      ? "Kembalikan HUD ke panel kiri"
+      : "Perbesar HUD di atas viewport";
+    elHudExpandIcon.innerHTML = hudExpanded ? DOCK_ICON : EXPAND_ICON;
+    flightHud.resize();
   }
 
   function connectWS() {
@@ -328,6 +306,7 @@ async function boot() {
     ws = new WebSocket(`${proto}://${window.location.host}/ws`);
 
     ws.onopen = () => {
+      requestedLiveOnce = false;
       setText(elConnText, "CONNECTED");
       setClass(elConn, "status-chip chip-ok");
     };
@@ -345,9 +324,9 @@ async function boot() {
         return;
       }
       if (msg.type === "metadata") {
-        syncModeButtons(msg.mode);
-        if (msg.mode !== "replay") {
-          localReplayActive = false;
+        if (msg.mode !== "live" && !requestedLiveOnce) {
+          requestedLiveOnce = true;
+          sendCmd({ action: "set_mode", mode: "live" });
         }
 
         if (msg.mission) {
@@ -365,36 +344,11 @@ async function boot() {
             targetHydratedOnce = true;
           }
         }
-
-        const tlogKey = `${msg.mode}:${msg.current_tlog || ""}`;
-        if (msg.mode === "replay" && tlogKey !== lastTlogKey) {
-          lastTlogKey = tlogKey;
-          loadLocalReplayTimeline();
-        } else {
-          lastTlogKey = tlogKey;
-        }
-
-        elTlogSelect.innerHTML = "";
-        for (const item of msg.tlogs || []) {
-          const opt = document.createElement("option");
-          opt.value = item.name;
-          opt.textContent = `${item.name} (${(item.size_bytes / 1024).toFixed(0)} KB)`;
-          if (item.name === msg.current_tlog) opt.selected = true;
-          elTlogSelect.appendChild(opt);
-        }
-        elTlogSelect.disabled = (msg.tlogs || []).length === 0;
-        if (!localReplayActive) {
-          updateReplayControls(msg.playing, msg.speed, 0, msg.duration_s || 0);
-        }
       } else if (msg.type === "telemetry") {
-        if (msg.mode === "replay" && localReplayActive) {
-          return;
-        }
+        if (msg.mode !== "live") return;
         const f = msg.frame;
         if (!f) return;
-        if (msg.mode === "replay") {
-          updateReplayControls(msg.playing, msg.speed, msg.replay_time_s, msg.duration_s);
-        }
+        latestTelemetry = f;
         const dropEvt = scene3d.updateTelemetry(f);
         renderTelemetryHud(f, dropEvt, false);
       }
@@ -452,9 +406,7 @@ async function boot() {
     elTgtLon.value = lonNorm;
     targetFormDirty = false;
 
-    if (!localReplayActive) {
-      scene3d.resetDropVisuals();
-    }
+    scene3d.resetDropVisuals();
     sendCmd({ action: "set_target", lat: latNorm, lon: lonNorm, alt_rel_home_m: alt, active: true });
     setFeedback(`Target presisi dikirim ke FC: ${latNorm}, ${lonNorm} (alt=${alt.toFixed(1)} m)`, "ok");
   });
@@ -465,35 +417,12 @@ async function boot() {
   });
 
   elResetDropBtn.addEventListener("click", () => {
-    if (!localReplayActive) {
-      scene3d.resetDropVisuals();
-    }
+    scene3d.resetDropVisuals();
     sendCmd({ action: "reset_drop" });
     setFeedback("Perintah reset servo drop dikirim ke FC.", "ok");
   });
 
   elClearLogBtn.addEventListener("click", clearLog);
-
-  elModeBtns.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const mode = btn.dataset.mode;
-      if (mode === currentMode) return;
-      lastTlogKey = null;
-      localReplayActive = false;
-      syncModeButtons(mode);
-      scene3d.setPlaybackState({ mode });
-      scene3d.resetFlightVisuals();
-      sendCmd({ action: "set_mode", mode, tlog: elTlogSelect.value || null });
-    });
-  });
-
-  elTlogSelect.addEventListener("change", () => {
-    if (!elTlogSelect.value) return;
-    lastTlogKey = null;
-    localReplayActive = false;
-    scene3d.resetFlightVisuals();
-    sendCmd({ action: "select_tlog", tlog: elTlogSelect.value });
-  });
 
   elCamBtns.forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -524,49 +453,21 @@ async function boot() {
     scene3d.focusAircraft();
   });
 
+  elHudExpandBtn.addEventListener("click", () => {
+    setHudExpanded(!hudExpanded);
+  });
+
   elToggleLeft.addEventListener("click", () => {
     const collapsed = workbench.classList.toggle("left-collapsed");
     elToggleLeft.classList.toggle("active", !collapsed);
     elToggleLeft.setAttribute("aria-pressed", String(!collapsed));
+    flightHud.resize();
   });
 
   elToggleRight.addEventListener("click", () => {
     const collapsed = workbench.classList.toggle("right-collapsed");
     elToggleRight.classList.toggle("active", !collapsed);
     elToggleRight.setAttribute("aria-pressed", String(!collapsed));
-  });
-
-  elPlayBtn.addEventListener("click", togglePlayPause);
-
-  elSpeedBtns.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const spd = Number(btn.dataset.speed);
-      if (localReplayActive) {
-        updateReplayControls(isPlaying, spd, scene3d.renderSimTimeS, scene3d.replayDurationS);
-      } else {
-        sendCmd({ action: "set_speed", speed: spd });
-      }
-    });
-  });
-
-  elTimeline.addEventListener("pointerdown", () => { userSeeking = true; });
-  elTimeline.addEventListener("pointerup", () => { userSeeking = false; });
-  elTimeline.addEventListener("input", () => {
-    const t = Number(elTimeline.value);
-    if (localReplayActive) {
-      scene3d.setReplayTime(t, { snap: true });
-      updateReplayControls(isPlaying, replaySpeed, t, scene3d.replayDurationS);
-    } else {
-      sendCmd({ action: "seek", time_s: t });
-    }
-  });
-
-  window.addEventListener("keydown", (e) => {
-    if (e.code !== "Space" || currentMode !== "replay") return;
-    const tag = document.activeElement?.tagName;
-    if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || tag === "BUTTON") return;
-    e.preventDefault();
-    togglePlayPause();
   });
 
   connectWS();

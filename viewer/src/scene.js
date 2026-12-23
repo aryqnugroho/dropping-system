@@ -5,15 +5,11 @@ import {
   degE7ToNED,
   nedEulerToThreeQuaternion,
   nedToThree,
-  threeQuaternionToNedEuler,
+  threeQuaternionToNedEuler
 } from "./coords.js";
 import { MapTileManager, clearThreeGroup } from "./mapTiles.js";
 import { MotionEngine } from "./motionEngine.js";
-import {
-  isDropReleased,
-  sampleDropTrajectory,
-  simulateDropTrajectory,
-} from "./physics.js";
+import { isDropReleased, sampleDropTrajectory, simulateDropTrajectory } from "./physics.js";
 
 const DEFAULT_ORIGIN_LAT_E7 = -76181431;
 const DEFAULT_ORIGIN_LON_E7 = 1128460063;
@@ -25,7 +21,7 @@ function makeRingMesh(innerR, outerR, color, opacity = 0.85, renderOrder = 25) {
     color,
     transparent: true,
     opacity,
-    side: THREE.DoubleSide,
+    side: THREE.DoubleSide
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.renderOrder = renderOrder;
@@ -56,7 +52,7 @@ function makeTextSprite(text, color = "#eceef2", scale = 14) {
   const mat = new THREE.SpriteMaterial({
     map: tex,
     transparent: true,
-    depthTest: false,
+    depthTest: false
   });
   const sprite = new THREE.Sprite(mat);
   sprite.scale.set(scale * 2.1, scale * 0.66, 1);
@@ -113,7 +109,7 @@ export class DropScene3D {
     this.mapManager = new MapTileManager(this.scene, this.renderer, {
       originLatE7: this.originLatE7,
       originLonE7: this.originLonE7,
-      layer: "satellite",
+      layer: "satellite"
     });
     this._initEnvironment();
     this._initDynamicMarkers();
@@ -136,7 +132,7 @@ export class DropScene3D {
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
       powerPreference: "high-performance",
-      stencil: false,
+      stencil: false
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.setSize(w, h);
@@ -201,8 +197,7 @@ export class DropScene3D {
   }
 
   setMapLayer(layer) {
-    if (!this.mapManager.setLayer(layer, this.camera, this.controls.target))
-      return;
+    if (!this.mapManager.setLayer(layer, this.camera, this.controls.target)) return;
     if (this.lastMissionData) {
       this.setMission(this.lastMissionData);
     }
@@ -212,9 +207,7 @@ export class DropScene3D {
     if (!latE7 && !lonE7) return;
     this.originLatE7 = latE7;
     this.originLonE7 = lonE7;
-    if (
-      this.mapManager.setOrigin(latE7, lonE7, this.camera, this.controls.target)
-    ) {
+    if (this.mapManager.setOrigin(latE7, lonE7, this.camera, this.controls.target)) {
       if (this.lastTargetData) {
         this.setTarget(this.lastTargetData);
       }
@@ -226,12 +219,7 @@ export class DropScene3D {
     this.aircraftVisualGroup = new THREE.Group();
     this.aircraftGroup.add(this.aircraftVisualGroup);
     this.aircraftGroup.position.set(0, 0.4, 0);
-    nedEulerToThreeQuaternion(
-      0,
-      0,
-      THREE.MathUtils.degToRad(10.0),
-      this.aircraftGroup.quaternion,
-    );
+    nedEulerToThreeQuaternion(0, 0, THREE.MathUtils.degToRad(10.0), this.aircraftGroup.quaternion);
     this.aircraftGroup.renderOrder = 36;
     this.scene.add(this.aircraftGroup);
 
@@ -242,8 +230,8 @@ export class DropScene3D {
         color: "#090b0d",
         transparent: true,
         opacity: 0.65,
-        depthWrite: false,
-      }),
+        depthWrite: false
+      })
     );
     shadowDisc.rotation.x = -Math.PI / 2;
     shadowDisc.renderOrder = 25;
@@ -260,11 +248,7 @@ export class DropScene3D {
     stemGeo.setAttribute("position", this.stemAttr);
     this.aircraftStem = new THREE.Line(
       stemGeo,
-      new THREE.LineBasicMaterial({
-        color: "#e2e8f0",
-        transparent: true,
-        opacity: 0.82,
-      }),
+      new THREE.LineBasicMaterial({ color: "#e2e8f0", transparent: true, opacity: 0.82 })
     );
     this.aircraftStem.frustumCulled = false;
     this.aircraftStem.renderOrder = 30;
@@ -279,11 +263,7 @@ export class DropScene3D {
     this.trailGeo.setDrawRange(0, 0);
     this.trailLine = new THREE.Line(
       this.trailGeo,
-      new THREE.LineBasicMaterial({
-        color: "#2f81f7",
-        transparent: true,
-        opacity: 0.95,
-      }),
+      new THREE.LineBasicMaterial({ color: "#2f81f7", transparent: true, opacity: 0.95 })
     );
     this.trailLine.frustumCulled = false;
     this.trailLine.renderOrder = 29;
@@ -295,7 +275,7 @@ export class DropScene3D {
       18,
       0x38bdf8,
       4.2,
-      2.4,
+      2.4
     );
     this.windArrow.line.renderOrder = 38;
     this.windArrow.cone.renderOrder = 38;
@@ -309,22 +289,18 @@ export class DropScene3D {
         color: "#eceef2",
         emissive: "#2f81f7",
         emissiveIntensity: 0.35,
-        roughness: 0.3,
-      }),
+        roughness: 0.3
+      })
     );
     relMesh.renderOrder = 31;
     this.releaseGroup.add(relMesh);
     const relPoleGeo = new THREE.BufferGeometry().setFromPoints([
       new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(0, -1, 0),
+      new THREE.Vector3(0, -1, 0)
     ]);
     this.releasePole = new THREE.Line(
       relPoleGeo,
-      new THREE.LineBasicMaterial({
-        color: "#98a0ad",
-        transparent: true,
-        opacity: 0.6,
-      }),
+      new THREE.LineBasicMaterial({ color: "#98a0ad", transparent: true, opacity: 0.6 })
     );
     this.releasePole.renderOrder = 31;
     this.releaseGroup.add(this.releasePole);
@@ -342,7 +318,7 @@ export class DropScene3D {
       color: "#e5a00d",
       emissive: "#7c4a03",
       emissiveIntensity: 0.35,
-      roughness: 0.38,
+      roughness: 0.38
     });
     this.payloadMesh = new THREE.Mesh(boxGeo, boxMat);
     const ps = p.visualScale || 11.0;
@@ -360,11 +336,7 @@ export class DropScene3D {
     this.dropArcGeo.setDrawRange(0, 0);
     this.dropArcLine = new THREE.Line(
       this.dropArcGeo,
-      new THREE.LineBasicMaterial({
-        color: "#e5a00d",
-        transparent: true,
-        opacity: 0.95,
-      }),
+      new THREE.LineBasicMaterial({ color: "#e5a00d", transparent: true, opacity: 0.95 })
     );
     this.dropArcLine.frustumCulled = false;
     this.dropArcLine.renderOrder = 32;
@@ -377,8 +349,8 @@ export class DropScene3D {
       new THREE.MeshStandardMaterial({
         color: "#f0b429",
         emissive: "#92400e",
-        emissiveIntensity: 0.45,
-      }),
+        emissiveIntensity: 0.45
+      })
     );
     impPin.position.y = 2.2;
     impPin.renderOrder = 33;
@@ -395,7 +367,7 @@ export class DropScene3D {
     this.missLineGeo.setAttribute("position", this.missLineAttr);
     this.missLine = new THREE.Line(
       this.missLineGeo,
-      new THREE.LineBasicMaterial({ color: "#e5534b" }),
+      new THREE.LineBasicMaterial({ color: "#e5534b" })
     );
     this.missLine.frustumCulled = false;
     this.missLine.renderOrder = 33;
@@ -415,17 +387,13 @@ export class DropScene3D {
           emissive: "#334155",
           emissiveIntensity: 0.35,
           metalness: 0.12,
-          roughness: 0.32,
+          roughness: 0.32
         });
         const mesh = new THREE.Mesh(geometry, mat);
         mesh.renderOrder = 36;
         const outline = new THREE.LineSegments(
           new THREE.EdgesGeometry(geometry, 28),
-          new THREE.LineBasicMaterial({
-            color: "#0f172a",
-            transparent: true,
-            opacity: 0.5,
-          }),
+          new THREE.LineBasicMaterial({ color: "#0f172a", transparent: true, opacity: 0.5 })
         );
         outline.renderOrder = 37;
 
@@ -439,19 +407,19 @@ export class DropScene3D {
         pivot.rotation.set(
           THREE.MathUtils.degToRad(rx),
           THREE.MathUtils.degToRad(ry),
-          THREE.MathUtils.degToRad(rz),
+          THREE.MathUtils.degToRad(rz)
         );
         pivot.scale.setScalar(ac.unitScale || 0.001);
 
         const navL = new THREE.Mesh(
           new THREE.SphereGeometry(0.08, 10, 10),
-          new THREE.MeshBasicMaterial({ color: "#ef4444" }),
+          new THREE.MeshBasicMaterial({ color: "#ef4444" })
         );
         navL.position.set(-1.01, 0.02, 0.05);
         navL.renderOrder = 37;
         const navR = new THREE.Mesh(
           new THREE.SphereGeometry(0.08, 10, 10),
-          new THREE.MeshBasicMaterial({ color: "#22c55e" }),
+          new THREE.MeshBasicMaterial({ color: "#22c55e" })
         );
         navR.position.set(1.01, 0.02, 0.05);
         navR.renderOrder = 37;
@@ -459,13 +427,9 @@ export class DropScene3D {
         const noseAxis = new THREE.Line(
           new THREE.BufferGeometry().setFromPoints([
             new THREE.Vector3(0, 0.02, -0.55),
-            new THREE.Vector3(0, 0.02, -2.6),
+            new THREE.Vector3(0, 0.02, -2.6)
           ]),
-          new THREE.LineBasicMaterial({
-            color: "#38bdf8",
-            transparent: true,
-            opacity: 0.9,
-          }),
+          new THREE.LineBasicMaterial({ color: "#38bdf8", transparent: true, opacity: 0.9 })
         );
         noseAxis.renderOrder = 37;
 
@@ -477,13 +441,13 @@ export class DropScene3D {
         console.error("Gagal memuat STL pesawat:", err);
         const fallback = new THREE.Mesh(
           new THREE.ConeGeometry(0.45, 1.8, 8),
-          new THREE.MeshStandardMaterial({ color: "#2f81f7" }),
+          new THREE.MeshStandardMaterial({ color: "#2f81f7" })
         );
         fallback.rotation.x = -Math.PI / 2;
         fallback.renderOrder = 36;
         this.aircraftVisualGroup.add(fallback);
         this.applyVisualScale();
-      },
+      }
     );
   }
 
@@ -522,12 +486,8 @@ export class DropScene3D {
   }
 
   applyVisualScale() {
-    const acScale = this.trueScale
-      ? 1.0
-      : this.config.aircraft.visualScale || 10.0;
-    const pScale = this.trueScale
-      ? 1.0
-      : this.config.payload.visualScale || 11.0;
+    const acScale = this.trueScale ? 1.0 : (this.config.aircraft.visualScale || 10.0);
+    const pScale = this.trueScale ? 1.0 : (this.config.payload.visualScale || 11.0);
     this.aircraftVisualGroup.scale.setScalar(acScale);
     this.payloadMesh.scale.setScalar(pScale);
   }
@@ -536,11 +496,7 @@ export class DropScene3D {
     this.cameraMode = mode;
     this.controls.enableDamping = mode !== "chase";
     if (mode === "target" && this.targetNed) {
-      const tp = nedToThree(
-        this.targetNed.n,
-        this.targetNed.e,
-        -this.targetAltRelHomeM,
-      );
+      const tp = nedToThree(this.targetNed.n, this.targetNed.e, -this.targetAltRelHomeM);
       this.controls.target.copy(tp);
       this.camera.position.set(tp.x - 55, tp.y + 42, tp.z + 55);
     } else if (mode === "top") {
@@ -567,7 +523,7 @@ export class DropScene3D {
       this.camera.position.set(
         this.renderPos.x - 55,
         Math.max(30, this.renderPos.y + 38),
-        this.renderPos.z + 75,
+        this.renderPos.z + 75
       );
     } else if (this.targetNed) {
       const tp = nedToThree(this.targetNed.n, this.targetNed.e, 0);
@@ -585,8 +541,7 @@ export class DropScene3D {
     this.lastMissionData = missionData;
     clearThreeGroup(this.missionGroup);
 
-    const home =
-      missionData.home || (missionData.waypoints && missionData.waypoints[0]);
+    const home = missionData.home || (missionData.waypoints && missionData.waypoints[0]);
     if (home && (home.lat_e7 !== 0 || home.lon_e7 !== 0)) {
       this.setOrigin(home.lat_e7, home.lon_e7);
     }
@@ -594,7 +549,7 @@ export class DropScene3D {
     if (this.mapManager.layer === "grid") {
       const rwy = new THREE.Mesh(
         new THREE.PlaneGeometry(12, 85),
-        new THREE.MeshStandardMaterial({ color: "#272b33", roughness: 0.92 }),
+        new THREE.MeshStandardMaterial({ color: "#272b33", roughness: 0.92 })
       );
       rwy.rotation.x = -Math.PI / 2;
       rwy.rotation.z = -THREE.MathUtils.degToRad(10.0);
@@ -615,20 +570,14 @@ export class DropScene3D {
     const wpPts = [];
     for (const wp of wps) {
       if (wp.seq === 0 || (wp.lat_e7 === 0 && wp.lon_e7 === 0)) continue;
-      const ned = degE7ToNED(
-        wp.lat_e7,
-        wp.lon_e7,
-        wp.alt_m,
-        this.originLatE7,
-        this.originLonE7,
-      );
+      const ned = degE7ToNED(wp.lat_e7, wp.lon_e7, wp.alt_m, this.originLatE7, this.originLonE7);
       if (Math.hypot(ned.n, ned.e) > 25000) continue;
       const pos = nedToThree(ned.n, ned.e, ned.d);
       wpPts.push(pos);
 
       const wpPin = new THREE.Mesh(
         new THREE.SphereGeometry(1.75, 12, 12),
-        new THREE.MeshBasicMaterial({ color: "#94a3b8" }),
+        new THREE.MeshBasicMaterial({ color: "#94a3b8" })
       );
       wpPin.position.copy(pos);
       wpPin.renderOrder = 27;
@@ -642,11 +591,7 @@ export class DropScene3D {
     if (wpPts.length > 1) {
       const mLine = new THREE.Line(
         new THREE.BufferGeometry().setFromPoints(wpPts),
-        new THREE.LineBasicMaterial({
-          color: "#94a3b8",
-          transparent: true,
-          opacity: 0.72,
-        }),
+        new THREE.LineBasicMaterial({ color: "#94a3b8", transparent: true, opacity: 0.72 })
       );
       mLine.renderOrder = 26;
       this.missionGroup.add(mLine);
@@ -669,7 +614,7 @@ export class DropScene3D {
       targetData.lon_e7,
       altRel,
       this.originLatE7,
-      this.originLonE7,
+      this.originLonE7
     );
     this.targetNed = { n: ned.n, e: ned.e, d: ned.d };
     const gPos = nedToThree(ned.n, ned.e, ned.d);
@@ -683,13 +628,9 @@ export class DropScene3D {
     const tgtPole = new THREE.Line(
       new THREE.BufferGeometry().setFromPoints([
         new THREE.Vector3(0, 0, 0),
-        new THREE.Vector3(0, 62, 0),
+        new THREE.Vector3(0, 62, 0)
       ]),
-      new THREE.LineBasicMaterial({
-        color: "#e5534b",
-        transparent: true,
-        opacity: 0.88,
-      }),
+      new THREE.LineBasicMaterial({ color: "#e5534b", transparent: true, opacity: 0.88 })
     );
     tgtPole.renderOrder = 28;
     this.targetGroup.add(tgtPole);
@@ -699,30 +640,26 @@ export class DropScene3D {
     this.targetGroup.add(tgtLbl);
   }
 
-  setReplayReleaseEvents(events) {
-    if (!Array.isArray(events) || events.length === 0) return;
-    const ev = events[0];
-    if (!ev || ev.lat_e7 === 0 || ev.alt_agl_m <= 30.0) return;
-    const acNed = degE7ToNED(
-      ev.lat_e7,
-      ev.lon_e7,
-      ev.alt_agl_m,
-      this.originLatE7,
-      this.originLonE7,
-    );
-    this._triggerDropFromFrame(ev, acNed, { releaseClockMs: null });
-  }
+  _triggerDropFromFrame(frame, acNed, { useInterpolatedPos = false } = {}) {
+    let n0 = acNed.n;
+    let e0 = acNed.e;
+    let hAgl0 = frame.alt_agl_m;
 
-  _triggerDropFromFrame(frame, acNed, { releaseClockMs = null } = {}) {
-    const n0 = acNed.n;
-    const e0 = acNed.e;
-    const hAgl0 = frame.alt_agl_m;
+    if (useInterpolatedPos && this.hasTelemetry) {
+      const renN = -this.renderPos.z;
+      const renE = this.renderPos.x;
+      if (Math.hypot(renN - n0, renE - e0) > 1.5) {
+        n0 = renN;
+        e0 = renE;
+        hAgl0 = this.renderPos.y;
+      }
+    }
 
     const drp = frame.drop || {};
     const rho =
       drp.DRP_RHO > 0.5 && drp.DRP_RHO < 2.0
         ? drp.DRP_RHO
-        : this.config.payload.rho || 1.225;
+        : (this.config.payload.rho || 1.225);
     const servoDelayS = this.config.payload.servo_delay_s ?? 0.15;
 
     const sim = simulateDropTrajectory({
@@ -738,7 +675,7 @@ export class DropScene3D {
       payloadCfg: this.config.payload,
       rho,
       servoDelayS,
-      groundAltM: this.targetAltRelHomeM,
+      groundAltM: this.targetAltRelHomeM
     });
 
     let simMissTotal = null;
@@ -763,25 +700,19 @@ export class DropScene3D {
     }
 
     this.dropEvent = {
-      tReleaseS: frame.t_rel_s,
-      releaseClockMs,
+      tReleaseS: this.hasTelemetry ? Math.min(frame.t_rel_s, this.renderSimTimeS) : frame.t_rel_s,
       sim,
       simMissTotal,
       simMissAlong,
-      simMissCross,
+      simMissCross
     };
 
     const traj = sim.trajectory;
-    const stride =
-      traj.length > this.maxDropArcPoints
-        ? Math.ceil(traj.length / this.maxDropArcPoints)
-        : 1;
+    const stride = traj.length > this.maxDropArcPoints
+      ? Math.ceil(traj.length / this.maxDropArcPoints)
+      : 1;
     let count = 0;
-    for (
-      let i = 0;
-      i < traj.length && count < this.maxDropArcPoints;
-      i += stride
-    ) {
+    for (let i = 0; i < traj.length && count < this.maxDropArcPoints; i += stride) {
       const pt = traj[i];
       const base = count * 3;
       this.dropArcPositions[base] = pt.e;
@@ -834,12 +765,7 @@ export class DropScene3D {
     this.motion.resetLive();
 
     this.aircraftGroup.position.set(0, 0.4, 0);
-    nedEulerToThreeQuaternion(
-      0,
-      0,
-      THREE.MathUtils.degToRad(10.0),
-      this.aircraftGroup.quaternion,
-    );
+    nedEulerToThreeQuaternion(0, 0, THREE.MathUtils.degToRad(10.0), this.aircraftGroup.quaternion);
     this.groundShadowGroup.position.set(0, 0.08, 0);
     this.groundShadowGroup.scale.setScalar(1.0);
     this.groundShadowGroup.visible = true;
@@ -854,11 +780,7 @@ export class DropScene3D {
     const posBoot = Number(frame.pos_boot_ms || 0);
     const attBoot = Number(frame.att_boot_ms || 0);
 
-    if (
-      posBoot > 0 &&
-      this.motion.lastPosBootMs > 0 &&
-      posBoot < this.motion.lastPosBootMs - 1000
-    ) {
+    if (posBoot > 0 && this.motion.lastPosBootMs > 0 && posBoot < this.motion.lastPosBootMs - 1000) {
       this.resetFlightVisuals();
     }
 
@@ -871,7 +793,7 @@ export class DropScene3D {
       frame.lon_e7,
       frame.alt_agl_m,
       this.originLatE7,
-      this.originLonE7,
+      this.originLonE7
     );
 
     const rawSig = `${frame.lat_e7}|${frame.lon_e7}|${(frame.alt_agl_m || 0).toFixed(3)}|${(frame.vn || 0).toFixed(3)}|${(frame.ve || 0).toFixed(3)}`;
@@ -884,24 +806,15 @@ export class DropScene3D {
       wallMs: nowMs,
       pos: nedToThree(acNed.n, acNed.e, acNed.d),
       vel: nedToThree(frame.vn || 0, frame.ve || 0, frame.vd || 0),
-      quat: nedEulerToThreeQuaternion(
-        frame.roll || 0,
-        frame.pitch || 0,
-        frame.yaw || 0,
-      ),
+      quat: nedEulerToThreeQuaternion(frame.roll || 0, frame.pitch || 0, frame.yaw || 0),
       rawSig,
-      attSig,
+      attSig
     });
 
     if (!this.hasTelemetry) {
       nedToThree(acNed.n, acNed.e, acNed.d, this.renderPos);
       this.prevRenderPos.copy(this.renderPos);
-      nedEulerToThreeQuaternion(
-        frame.roll || 0,
-        frame.pitch || 0,
-        frame.yaw || 0,
-        this.renderQuat,
-      );
+      nedEulerToThreeQuaternion(frame.roll || 0, frame.pitch || 0, frame.yaw || 0, this.renderQuat);
       this.renderSimTimeS = frame.t_rel_s;
       this.hasTelemetry = true;
       this.groundShadowGroup.visible = true;
@@ -914,7 +827,7 @@ export class DropScene3D {
 
     this._applyAncillaryTelemetry(frame, acNed);
 
-    const s8 = frame.servo8_pwm ?? this.config.payload.servoPwmLocked ?? 1100;
+    const s8 = frame.servo8_pwm ?? (this.config.payload.servoPwmLocked ?? 1100);
     const isReleasedNow = isDropReleased(frame, this.config.payload);
     this._lastIsReleasedNow = isReleasedNow;
     if (!isReleasedNow) {
@@ -927,11 +840,7 @@ export class DropScene3D {
       frame.armed &&
       frame.alt_agl_m > 30.0
     ) {
-      const releaseClockMs =
-        this.playbackMode !== "replay" && this.motion.lastPosClockBootMs > 0
-          ? this.motion.lastPosClockBootMs
-          : null;
-      this._triggerDropFromFrame(frame, acNed, { releaseClockMs });
+      this._triggerDropFromFrame(frame, acNed, { useInterpolatedPos: true });
     }
     this.lastServo8 = s8;
 
@@ -950,12 +859,7 @@ export class DropScene3D {
     }
 
     const drp = frame.drop || {};
-    if (
-      this.targetNed &&
-      drp.DRP_OFFN !== undefined &&
-      drp.DRP_OFFE !== undefined &&
-      (drp.DRP_STAT ?? 0) >= 1
-    ) {
+    if (this.targetNed && drp.DRP_OFFN !== undefined && drp.DRP_OFFE !== undefined && (drp.DRP_STAT ?? 0) >= 1) {
       const relX = this.targetNed.e - drp.DRP_OFFE;
       const relY = -acNed.d;
       const relZ = -(this.targetNed.n - drp.DRP_OFFN);
@@ -967,7 +871,7 @@ export class DropScene3D {
         this.predImpactRing.position.set(
           this.targetNed.e + drp.DRP_IMPE,
           Math.max(0.18, this.targetAltRelHomeM + 0.18),
-          -(this.targetNed.n + drp.DRP_IMPN),
+          -(this.targetNed.n + drp.DRP_IMPN)
         );
         this.predImpactRing.visible = true;
       }
@@ -976,43 +880,28 @@ export class DropScene3D {
 
   _updateDropVisualsAtTime(simTimeS) {
     if (!this.dropEvent) return;
-    const useLiveClock =
-      this.playbackMode !== "replay" &&
-      this.dropEvent.releaseClockMs != null &&
-      this.motion.liveClockMs != null;
-    const elapsed = useLiveClock
-      ? (this.motion.liveClockMs - this.dropEvent.releaseClockMs) / 1000
-      : simTimeS - this.dropEvent.tReleaseS;
-    if (elapsed < 0) {
+    if (simTimeS < this.dropEvent.tReleaseS) {
       this.payloadMesh.visible = false;
       this.dropArcLine.visible = false;
       this.simImpactGroup.visible = false;
       this.missLine.visible = false;
       return;
     }
+    const elapsed = simTimeS - this.dropEvent.tReleaseS;
     const sample = sampleDropTrajectory(this.dropEvent.sim, elapsed);
     if (!sample) return;
 
     const minY = Math.max(0.25, this.targetAltRelHomeM + 0.25);
-    this.payloadMesh.position.set(
-      sample.e,
-      Math.max(minY, -sample.d),
-      -sample.n,
-    );
+    this.payloadMesh.position.set(sample.e, Math.max(minY, -sample.d), -sample.n);
     if (elapsed < this.dropEvent.sim.tFall) {
-      this.payloadMesh.rotation.set(
-        elapsed * 2.1,
-        elapsed * 1.4,
-        elapsed * 0.9,
-      );
+      this.payloadMesh.rotation.set(elapsed * 2.1, elapsed * 1.4, elapsed * 0.9);
     } else {
       this.payloadMesh.rotation.set(0, 0, 0);
     }
     this.payloadMesh.visible = true;
     this.dropArcLine.visible = true;
     this.simImpactGroup.visible = elapsed >= this.dropEvent.sim.tFall * 0.96;
-    this.missLine.visible =
-      this.simImpactGroup.visible && Boolean(this.targetNed);
+    this.missLine.visible = this.simImpactGroup.visible && Boolean(this.targetNed);
   }
 
   _animate(nowMs) {
@@ -1020,15 +909,11 @@ export class DropScene3D {
     if (!this._lastAnimMs) {
       this._lastAnimMs = nowMs;
     }
-    const dt = Math.min(
-      0.05,
-      Math.max(0.001, (nowMs - this._lastAnimMs) / 1000),
-    );
+    const dt = Math.min(0.05, Math.max(0.001, (nowMs - this._lastAnimMs) / 1000));
     this._lastAnimMs = nowMs;
 
     const instFps = 1.0 / dt;
-    this._fpsEma =
-      this._fpsEma > 0 ? this._fpsEma * 0.9 + instFps * 0.1 : instFps;
+    this._fpsEma = this._fpsEma > 0 ? this._fpsEma * 0.9 + instFps * 0.1 : instFps;
     if (this.onPerfStats && nowMs - this._lastPerfEmitMs >= 500) {
       this._lastPerfEmitMs = nowMs;
       this.onPerfStats({ fps: Math.round(this._fpsEma) });
@@ -1036,21 +921,18 @@ export class DropScene3D {
 
     if (this.hasTelemetry) {
       this.prevRenderPos.copy(this.renderPos);
-      const isMoving =
-        this._lastFrameSpeed > 0.4 || Math.abs(this._lastFrameVd) > 0.3;
+      const isMoving = this._lastFrameSpeed > 0.4 || Math.abs(this._lastFrameVd) > 0.3;
       this.motion.sampleLive(dt, isMoving, this.renderPos, this.renderQuat);
       this.renderSimTimeS += dt * (isMoving ? this.motion.liveSimRate : 0);
       this._updateDropVisualsAtTime(this.renderSimTimeS);
     }
 
     if (this.onRenderFrame) {
-      const quatForHud = this.hasTelemetry
-        ? this.renderQuat
-        : this.aircraftGroup.quaternion;
+      const quatForHud = this.hasTelemetry ? this.renderQuat : this.aircraftGroup.quaternion;
       this.onRenderFrame({
         hasTelemetry: this.hasTelemetry,
         euler: threeQuaternionToNedEuler(quatForHud, this._hudEuler),
-        altAglM: this.hasTelemetry ? this.renderPos.y : 0,
+        altAglM: this.hasTelemetry ? this.renderPos.y : 0
       });
     }
 
@@ -1058,16 +940,8 @@ export class DropScene3D {
       this.aircraftGroup.position.copy(this.renderPos);
       this.aircraftGroup.quaternion.copy(this.renderQuat);
 
-      this.groundShadowGroup.position.set(
-        this.renderPos.x,
-        0.08,
-        this.renderPos.z,
-      );
-      const shadowScale = THREE.MathUtils.clamp(
-        1.0 + this.renderPos.y * 0.014,
-        1.0,
-        2.5,
-      );
+      this.groundShadowGroup.position.set(this.renderPos.x, 0.08, this.renderPos.z);
+      const shadowScale = THREE.MathUtils.clamp(1.0 + this.renderPos.y * 0.014, 1.0, 2.5);
       this.groundShadowGroup.scale.setScalar(shadowScale);
 
       this.stemPositions[0] = this.renderPos.x;
@@ -1079,11 +953,7 @@ export class DropScene3D {
       this.stemAttr.needsUpdate = true;
 
       if (this.windArrow.visible) {
-        this.windArrow.position.set(
-          this.renderPos.x,
-          this.renderPos.y + 18,
-          this.renderPos.z,
-        );
+        this.windArrow.position.set(this.renderPos.x, this.renderPos.y + 18, this.renderPos.z);
       }
 
       this._appendTrailPoint(this.renderPos);

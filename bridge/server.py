@@ -214,6 +214,7 @@ class BridgeRuntime:
                 "active": bool(active),
             }
             for pname, pval in (
+                ("DRP_TGT_WP", 0.0),
                 ("DRP_LAT_HI", float(lat_hi)),
                 ("DRP_LAT_LO", float(lat_lo)),
                 ("DRP_LON_HI", float(lon_hi)),

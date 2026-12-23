@@ -110,7 +110,6 @@ assert.ok(
 );
 assert.equal(simDelayed.trajectory[simDelayed.trajectory.length - 1].d, -5.0);
 
-<<<<<<< Updated upstream
 const simClimbDelayed = simulateDropTrajectory({
   n0: 0,
   e0: 440,
@@ -148,8 +147,6 @@ assert.ok(
   `vd0 servoDelay post-delay altitude mismatch: ${simClimbDelayed.trajectory[1].d}`
 );
 
-// 6. Cek coordParser (titik, koma Indonesia, DMS, hemisfer, paste pair)
-=======
 // 6. Cek deteksi rilis polaritas servo (normal & terbalik) + prioritas DRP_STAT
 assert.equal(isServoReleased(1975, { servoPwmLocked: 1975, servoPwmRelease: 1200 }), false);
 assert.equal(isServoReleased(1200, { servoPwmLocked: 1975, servoPwmRelease: 1200 }), true);
@@ -162,7 +159,6 @@ assert.equal(isDropReleased({ servo8_pwm: 1975, drop: {} }, cfg.payload), false)
 assert.equal(isDropReleased({ servo8_pwm: 1200, drop: {} }, cfg.payload), true);
 
 // 7. Cek coordParser (titik, koma Indonesia, DMS, hemisfer, paste pair)
->>>>>>> Stashed changes
 assert.equal(parseCoordToE7("-7.6181431"), -76181431);
 assert.equal(parseCoordToE7("-7,6179999"), -76179999);
 assert.equal(formatE7(-76179999), "-7.6179999");

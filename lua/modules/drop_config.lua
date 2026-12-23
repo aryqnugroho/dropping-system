@@ -17,28 +17,27 @@ local M = {
 
     -- Servo pelepasan (Pixhawk 6C Mini PWM8 -> SERVO8_FUNCTION = 94 / k_scripting1)
     servo = {
-        func_num = 94,
+        func_num = 5,
         pwm_locked = 1975,
         pwm_release = 1200,
-        func_num = 94,
-        pwm_locked = 1100,
-        pwm_release = 1900,
         delay_s = 0.15,
     },
 
-    -- Koordinat target drop default (int32 degE7), independen dari nomor waypoint!
-    -- Dapat diubah langsung dari Web Viewer lewat parameter DRP_LAT_HI/LO, DRP_LON_HI/LO, DRP_TGT_ALT.
+    -- Koordinat target drop default (int32 degE7) & sumber target (DRP_TGT_WP)
+    -- default_tgt_wp = 0 -> pakai DRP_LAT_HI/LO, DRP_LON_HI/LO (Web Viewer / manual)
+    -- default_tgt_wp > 0 -> otomatis baca Lat/Lon dari WP ke-N di Mission Planner
     target = {
-        default_lat_e7 = -76181431,
-        default_lon_e7 = 1128505379,
+        default_lat_e7 = -76185007,
+        default_lon_e7 = 1128459299,
         default_alt_rel_home_m = 0.0,
         default_active = 1,
+        default_tgt_wp = 0,
+        wp_poll_ms = 500,
     },
 
     -- Syarat keselamatan & validasi approach lurus sebelum melepas paket
     gates = {
         plane_mode_auto = 10,
-        drop_wp_index = 7,          -- 0 = bebas; isi nomor WP tujuan drop pass (misal 4)
         min_alt_agl_m = 30.0,
         min_alt_home_m = 30.0,
         require_post_takeoff = true,
@@ -53,13 +52,14 @@ local M = {
         min_tgo_s = -0.15,
     },
 
-    -- Fallback emergency drop jika sudah sangat dekat/melewati titik lepas di WP target
+    -- Fallback emergency drop jika melewati titik lepas / sudah sangat dekat target / RK4 gagal
     emergency = {
         enabled = true,
-        min_tgo_s = -1.0,
-        near_tgt_along_m = 15.0,
-        max_crosstrack_m = 20.0,
-        max_roll_deg = 20.0,
+        min_tgo_s = -1.5,
+        near_tgt_ahead_m = 30.0,
+        near_tgt_past_m = 25.0,
+        max_crosstrack_m = 25.0,
+        max_roll_deg = 25.0,
     },
 
     -- Parameter integrasi numerik RK4 & laju update
@@ -77,7 +77,7 @@ local M = {
     -- Mode uji darat/kampus tanpa gate (buka servo langsung saat masuk radius target)
     -- PENTING: Set enabled = false sebelum terbang kompetisi!
     simple_wp_test = {
-        enabled = false,
+        enabled = true,
         radius_m = 5.0,
         require_armed = false,
         require_auto = false,

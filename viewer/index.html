@@ -28,28 +28,8 @@
         </div>
 
         <div class="toolbar">
-          <div class="seg-group" role="group" aria-label="Mode Simulasi">
-            <button type="button" class="seg-btn active" data-mode="live">
-              LIVE
-            </button>
-            <button type="button" class="seg-btn" data-mode="replay">
-              REPLAY
-            </button>
-          </div>
-
-          <label class="ctrl-inline hidden" id="tlog-wrap">
-            <span>Log</span>
-            <select
-              id="tlog-select"
-              aria-label="Pilih file telemetry log"
-            ></select>
-          </label>
-
           <div class="seg-group" role="group" aria-label="Mode Kamera">
-            <button type="button" class="seg-btn active" data-cam="orbit">
-              Orbit
-            </button>
-            <button type="button" class="seg-btn" data-cam="follow">
+            <button type="button" class="seg-btn active" data-cam="follow">
               Follow
             </button>
             <button type="button" class="seg-btn" data-cam="chase">
@@ -177,14 +157,190 @@
         <aside
           class="rail rail-left"
           id="rail-left"
-          aria-label="Panel Telemetri dan Panduan Drop"
+          aria-label="Panel HUD, Telemetri, dan Panduan Drop"
         >
+          <section class="rail-section hud-dock-section" id="hud-dock-host">
+            <div id="hud-card" class="hud-card">
+              <div class="section-head hud-head">
+                <h2 class="section-title">HUD</h2>
+                <div class="hud-head-actions">
+                  <div
+                    class="seg-group seg-group-compact"
+                    role="group"
+                    aria-label="Latar Belakang HUD"
+                  >
+                    <button
+                      type="button"
+                      class="seg-btn seg-btn-compact active"
+                      data-hud-bg="pfd"
+                    >
+                      PFD
+                    </button>
+                    <button
+                      type="button"
+                      class="seg-btn seg-btn-compact"
+                      data-hud-bg="cam"
+                    >
+                      Live Cam
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    id="btn-hud-expand"
+                    class="btn btn-icon btn-icon-sm"
+                    aria-pressed="false"
+                    title="Perbesar HUD di atas viewport"
+                  >
+                    <svg
+                      id="icon-hud-expand"
+                      width="13"
+                      height="13"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.75"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <polyline points="15 3 21 3 21 9" />
+                      <polyline points="9 21 3 21 3 15" />
+                      <line x1="21" y1="3" x2="14" y2="10" />
+                      <line x1="3" y1="21" x2="10" y2="14" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+
+              <div id="hud-stage" class="hud-stage">
+                <video
+                  id="hud-video"
+                  class="hud-media hidden"
+                  autoplay
+                  playsinline
+                  muted
+                ></video>
+                <img
+                  id="hud-mjpeg"
+                  class="hud-media hidden"
+                  alt="Live camera stream"
+                />
+                <div
+                  id="hud-cam-placeholder"
+                  class="hud-cam-placeholder hidden"
+                >
+                  Pilih kamera USB atau masukkan URL stream untuk menampilkan
+                  POV Live Cam.
+                </div>
+                <canvas
+                  id="hud-canvas"
+                  class="hud-canvas"
+                  aria-label="Primary Flight Display"
+                ></canvas>
+              </div>
+
+              <div id="hud-cam-controls" class="hud-cam-controls hidden">
+                <div
+                  class="seg-group seg-group-full"
+                  role="group"
+                  aria-label="Sumber Live Cam"
+                >
+                  <button
+                    type="button"
+                    class="seg-btn seg-btn-compact active"
+                    data-cam-src="local"
+                  >
+                    USB / Lokal
+                  </button>
+                  <button
+                    type="button"
+                    class="seg-btn seg-btn-compact"
+                    data-cam-src="url"
+                  >
+                    Stream URL
+                  </button>
+                </div>
+
+                <div id="hud-local-pane" class="hud-src-pane">
+                  <div class="hud-inline-row">
+                    <select
+                      id="hud-cam-device"
+                      class="hud-select"
+                      aria-label="Pilih perangkat kamera"
+                    ></select>
+                    <button
+                      type="button"
+                      id="btn-hud-refresh-dev"
+                      class="btn btn-icon btn-icon-sm"
+                      title="Muat ulang daftar kamera"
+                    >
+                      <svg
+                        width="12"
+                        height="12"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.8"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <polyline points="23 4 23 10 17 10" />
+                        <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+                      </svg>
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    id="btn-hud-local-toggle"
+                    class="btn btn-compact btn-full"
+                  >
+                    Mulai Cam
+                  </button>
+                </div>
+
+                <div id="hud-url-pane" class="hud-src-pane hidden">
+                  <input
+                    id="hud-cam-url"
+                    class="hud-input"
+                    type="text"
+                    placeholder="http://localhost:8889/cam/whep"
+                    spellcheck="false"
+                    autocomplete="off"
+                  />
+                  <div class="hud-inline-row">
+                    <select
+                      id="hud-cam-proto"
+                      class="hud-select"
+                      aria-label="Protokol stream kamera"
+                    >
+                      <option value="whep">WebRTC (WHEP)</option>
+                      <option value="mjpeg">MJPEG URL</option>
+                      <option value="video">Video URL</option>
+                    </select>
+                    <button
+                      type="button"
+                      id="btn-hud-url-toggle"
+                      class="btn btn-compact"
+                    >
+                      Sambung
+                    </button>
+                  </div>
+                </div>
+
+                <div id="hud-cam-status" class="hud-cam-status" role="status">
+                  Kamera belum aktif.
+                </div>
+              </div>
+            </div>
+          </section>
+
           <section class="rail-section">
             <div class="section-head">
               <h2 class="section-title">Status Wahana</h2>
               <span id="hud-armed" class="state-pill pill-muted">DISARMED</span>
             </div>
-            <div class="kv-row">
+            <div class="kv-row-2">
               <div class="kv">
                 <span class="kv-label">Flight Mode</span>
                 <strong id="hud-mode" class="kv-val mono">--</strong>
@@ -192,6 +348,13 @@
               <div class="kv">
                 <span class="kv-label">Waypoint</span>
                 <strong id="hud-wp" class="kv-val mono">--</strong>
+              </div>
+              <div class="kv">
+                <span class="kv-label">Throttle</span>
+                <strong id="hud-throttle" class="kv-val mono">0%</strong>
+                <div class="throttle-track" aria-hidden="true">
+                  <div id="hud-throttle-bar" class="throttle-fill"></div>
+                </div>
               </div>
               <div class="kv">
                 <span class="kv-label">Servo 8</span>
@@ -331,6 +494,11 @@
 
         <section class="viewport-pane" aria-label="Visualisasi 3D Penerbangan">
           <div id="viewport"></div>
+          <div
+            id="hud-float-host"
+            class="hud-float-host hidden"
+            aria-label="HUD Diperbesar"
+          ></div>
           <div class="viewport-legend" aria-label="Legenda penanda 3D">
             <span class="leg-item"
               ><i class="swatch" style="background: #2f81f7"></i>Jejak UAV</span
@@ -374,7 +542,7 @@
                     id="tgt-lat"
                     type="text"
                     value="-7.6185007"
-                    placeholder="-7.6181431 atau -7,6181431"
+                    placeholder="-7.6185007"
                     required
                     spellcheck="false"
                     autocomplete="off"
@@ -386,7 +554,7 @@
                     id="tgt-lon"
                     type="text"
                     value="112.8459299"
-                    placeholder="112.8505379"
+                    placeholder="112.8459299"
                     required
                     spellcheck="false"
                     autocomplete="off"
@@ -482,64 +650,6 @@
           </section>
         </aside>
       </main>
-
-      <footer
-        id="replay-bar"
-        class="replay-bar hidden"
-        aria-label="Kontrol Replay Log"
-      >
-        <button type="button" id="btn-play" class="btn btn-play">
-          <svg
-            id="icon-play"
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="currentColor"
-            aria-hidden="true"
-          >
-            <rect x="6" y="4" width="4" height="16" rx="1" />
-            <rect x="14" y="4" width="4" height="16" rx="1" />
-          </svg>
-          <span id="lbl-play">Pause</span>
-        </button>
-
-        <div class="timeline-wrap">
-          <div
-            id="replay-markers"
-            class="replay-markers"
-            aria-hidden="true"
-          ></div>
-          <input
-            id="timeline-slider"
-            type="range"
-            min="0"
-            max="100"
-            step="0.05"
-            value="0"
-            aria-label="Posisi waktu replay"
-          />
-        </div>
-
-        <span id="time-label" class="time-label mono">00:00.0 / 00:00.0</span>
-
-        <div class="seg-group" role="group" aria-label="Kecepatan Replay">
-          <button type="button" class="seg-btn speed-btn" data-speed="0.25">
-            0.25x
-          </button>
-          <button type="button" class="seg-btn speed-btn" data-speed="0.5">
-            0.5x
-          </button>
-          <button type="button" class="seg-btn speed-btn active" data-speed="1">
-            1x
-          </button>
-          <button type="button" class="seg-btn speed-btn" data-speed="2">
-            2x
-          </button>
-          <button type="button" class="seg-btn speed-btn" data-speed="4">
-            4x
-          </button>
-        </div>
-      </footer>
     </div>
     <script type="module" src="/src/main.js"></script>
   </body>

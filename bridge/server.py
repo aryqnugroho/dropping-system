@@ -48,8 +48,8 @@ DEFAULT_HOME: Dict[str, Any] = {
 }
 
 DEFAULT_TARGET: Dict[str, Any] = {
-    "lat_e7": -76181431,
-    "lon_e7": 1128505379,
+    "lat_e7": -76185007,
+    "lon_e7": 1128459299,
     "alt_rel_home_m": 0.0,
     "active": True,
 }

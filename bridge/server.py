@@ -272,6 +272,11 @@ class BridgeRuntime:
             74: [50000, 100000],          # VFR_HUD: 20 -> 10 Hz
             36: [50000, 100000],          # SERVO_OUTPUT_RAW: 20 -> 10 Hz
             168: [200000, 500000],        # WIND: 5 -> 2 Hz
+            1: [500000, 1000000],         # SYS_STATUS: 2 -> 1 Hz
+            147: [1000000],               # BATTERY_STATUS: 1 Hz
+            24: [500000, 1000000],        # GPS_RAW_INT: 2 -> 1 Hz
+            62: [500000, 1000000],        # NAV_CONTROLLER_OUTPUT: 2 -> 1 Hz
+            65: [1000000],                # RC_CHANNELS: 1 Hz
         }
         stream_queue: List[int] = list(stream_ladder.keys())
         stream_idx: Dict[int, int] = {mid: 0 for mid in stream_ladder}

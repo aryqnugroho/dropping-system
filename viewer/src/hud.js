@@ -1,6 +1,6 @@
 const STORAGE_KEY = "espyro.hud.cam";
-const FONT_MONO = '"JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace';
-const FONT_SANS = '"Public Sans", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif';
+const FONT_MONO = '"IBM Plex Mono", "Cascadia Mono", Consolas, ui-monospace, monospace';
+const FONT_SANS = '"Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif';
 
 const HEADING_LABELS = {
   0: "N",
@@ -784,7 +784,7 @@ export class FlightHud {
     drawText(`${String(Math.round(headingDeg) % 360).padStart(3, "0")}°`, cx, 11, "#eceef2", fontTape);
 
     // 6. Left Airspeed tape & box
-    const tapeW = clamp(Math.round(w * 0.17), 44, 62);
+    const tapeW = clamp(Math.round(w * 0.18), 48, 66);
     const tapeTop = 26;
     const tapeBot = h - 26;
     const tapeH = tapeBot - tapeTop;
@@ -795,7 +795,7 @@ export class FlightHud {
     ctx.fillRect(0, tapeTop, tapeW, tapeH);
     ctx.save();
     ctx.beginPath();
-    ctx.rect(0, tapeTop, tapeW, tapeH);
+    ctx.rect(0, tapeTop, tapeW, Math.max(0, tapeH - 24));
     ctx.clip();
     const minSpd = Math.floor((airspeed - spdSpan * 0.5) / 5) * 5;
     for (let s = minSpd; s <= airspeed + spdSpan * 0.5 + 5; s += 5) {
@@ -814,7 +814,11 @@ export class FlightHud {
     ctx.fillRect(1, cy - 10, tapeW - 2, 20);
     ctx.strokeRect(1, cy - 10, tapeW - 2, 20);
     drawText(`${airspeed.toFixed(1)}`, (tapeW - 2) * 0.5 + 1, cy, "#eceef2", fontBox);
-    drawText(`GS ${groundspeed.toFixed(1)}`, tapeW * 0.5, tapeBot - 8, "#cbd5e1", fontTiny);
+
+    ctx.fillStyle = "rgba(17, 19, 22, 0.72)";
+    ctx.fillRect(0, tapeBot - 22, tapeW, 22);
+    drawText(`GS ${groundspeed.toFixed(1)}`, tapeW * 0.5, tapeBot - 15, "#cbd5e1", fontTiny);
+    drawText(`AS ${airspeed.toFixed(1)}`, tapeW * 0.5, tapeBot - 5, "#eceef2", fontTiny);
 
     // 7. Right Altitude AGL tape & box
     const rx = w - tapeW;

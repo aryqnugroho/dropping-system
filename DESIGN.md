@@ -1,182 +1,171 @@
 ---
 name: ESPYRO Ground Viewer
-description: High-density matte carbon-graphite aerospace ground control workbench for fixed-wing UAV payload dropping simulation.
+description: Sunlight-readable ESPYRO Ground Control Workspace (Light) built with Tailwind CSS v4 for fixed-wing UAV real-time monitoring, payload dropping simulation, and .tlog replay.
 colors:
-  primary: "#2f81f7"
-  primary-hover: "#4c95ff"
-  canvas-bg: "#111316"
-  surface-rail: "#16181c"
-  surface-panel: "#1c1f24"
-  surface-input: "#121418"
-  surface-hover: "#242830"
-  border-subtle: "#272b33"
-  border-strong: "#383e4a"
-  text-primary: "#eceef2"
-  text-secondary: "#98a0ad"
-  text-tertiary: "#6b7280"
-  status-ok: "#2ea043"
-  status-warn: "#d29922"
-  status-danger: "#e5534b"
-  wind-vector: "#7dd3fc"
+  canvas: "#f5f7fa"
+  surface: "#ffffff"
+  surface-muted: "#edf2f7"
+  surface-hover: "#e2eaf2"
+  hangar: "#0a1e33"
+  marine: "#16497b"
+  marine-hover: "#1d5c9a"
+  signal: "#f2c900"
+  mist: "#b9cde0"
+  border: "#d8e2ec"
+  border-strong: "#b9cde0"
+  ink: "#0a1e33"
+  ink-muted: "#4b6077"
+  ink-subtle: "#64798f"
+  ok: "#15803d"
+  ok-bg: "#dcfce7"
+  ok-border: "#86efac"
+  warn: "#92400e"
+  warn-bg: "#fef3c7"
+  warn-border: "#fcd34d"
+  danger: "#b91c1c"
+  danger-bg: "#fee2e2"
+  danger-border: "#fca5a5"
+  info: "#16497b"
+  info-bg: "#e0eefb"
+  info-border: "#93c5fd"
+  wind-vector: "#0284c7"
 typography:
-  title:
-    fontFamily: "Public Sans, Segoe UI, -apple-system, BlinkMacSystemFont, sans-serif"
+  display:
+    fontFamily: "Sora, Inter, Segoe UI, sans-serif"
     fontSize: "0.8125rem"
-    fontWeight: 600
-    lineHeight: 1.4
-    letterSpacing: "-0.01em"
+    fontWeight: 700
+    lineHeight: 1.3
+    letterSpacing: "-0.02em"
   body:
-    fontFamily: "Public Sans, Segoe UI, -apple-system, BlinkMacSystemFont, sans-serif"
+    fontFamily: "Inter, Segoe UI, -apple-system, BlinkMacSystemFont, sans-serif"
     fontSize: "0.8125rem"
     fontWeight: 400
     lineHeight: 1.4
     letterSpacing: "0em"
   label:
-    fontFamily: "Public Sans, Segoe UI, -apple-system, BlinkMacSystemFont, sans-serif"
+    fontFamily: "Sora, Inter, Segoe UI, sans-serif"
     fontSize: "0.6875rem"
     fontWeight: 600
     lineHeight: 1.2
     letterSpacing: "0.06em"
   mono:
-    fontFamily: "JetBrains Mono, Cascadia Mono, Consolas, ui-monospace, monospace"
+    fontFamily: "IBM Plex Mono, Cascadia Mono, Consolas, ui-monospace, monospace"
     fontSize: "0.8125rem"
     fontWeight: 600
     lineHeight: 1.25
     letterSpacing: "0em"
 rounded:
-  xs: "4px"
-  sm: "5px"
-  md: "6px"
+  field: "8px"
+  card: "12px"
+  floating: "14px"
+  pill: "9999px"
 spacing:
   xs: "4px"
   sm: "6px"
   md: "8px"
   lg: "12px"
-  xl: "14px"
 components:
   button-primary:
-    backgroundColor: "{colors.primary}"
+    backgroundColor: "{colors.marine}"
     textColor: "#ffffff"
-    rounded: "{rounded.md}"
-    padding: "6px 10px"
+    rounded: "{rounded.pill}"
+    padding: "6px 12px"
   button-primary-hover:
-    backgroundColor: "{colors.primary-hover}"
+    backgroundColor: "{colors.marine-hover}"
   button-secondary:
-    backgroundColor: "{colors.surface-panel}"
-    textColor: "{colors.text-primary}"
-    rounded: "{rounded.md}"
-    padding: "6px 10px"
-  button-secondary-hover:
-    backgroundColor: "{colors.surface-hover}"
+    backgroundColor: "{colors.canvas}"
+    textColor: "{colors.hangar}"
+    borderColor: "{colors.border}"
+    rounded: "{rounded.pill}"
+    padding: "6px 12px"
+  seg-active:
+    backgroundColor: "{colors.hangar}"
+    textColor: "#ffffff"
+    rounded: "{rounded.pill}"
   input-field:
-    backgroundColor: "{colors.surface-input}"
-    textColor: "{colors.text-primary}"
-    rounded: "{rounded.md}"
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.hangar}"
+    borderColor: "{colors.border}"
+    rounded: "{rounded.field}"
     padding: "6px 8px"
   metric-card:
-    backgroundColor: "{colors.surface-panel}"
-    textColor: "{colors.text-primary}"
-    rounded: "{rounded.md}"
-    padding: "7px 9px"
+    backgroundColor: "{colors.canvas}"
+    textColor: "{colors.hangar}"
+    borderColor: "{colors.border}"
+    rounded: "{rounded.card}"
+    padding: "6px 10px"
 ---
 
 # Design System: ESPYRO Ground Viewer
 
 ## Overview
 
-**Creative North Star: "Matte Avionics Telemetry Desk"**
+**Creative North Star: "ESPYRO Ground Control Workspace (Light)"**
 
-ESPYRO Ground Viewer is an **Operate-mode** engineering workstation built for live SITL validation and `.tlog` replay of fixed-wing UAV payload dropping. Operators work across bright satellite maps and live 3D flight trajectories alongside dense numerical telemetry and Mission Planner coordinate workflows. The interface therefore commits to matte carbon-graphite surfaces that recede behind the 3D viewport while reserving saturated color exclusively for primary actions and aviation state semantics.
+ESPYRO Ground Viewer is an **Operate-mode** engineering workstation aligned visually with **ESPYRO Base** so the two applications can merge seamlessly later. It combines the ESPYRO Base light palette, rounded pill controls, and `Sora` / `Inter` / `IBM Plex Mono` typography with the compact, unobstructed 3-region layout required for real-time UAV telemetry monitoring (Mission Planner-style) and `.tlog` evaluation.
 
 **Key Characteristics:**
-- Unobstructed center 3D WebGL stage flanked by collapsible docked telemetry and mission rails.
+- Tailwind CSS v4 (`@tailwindcss/vite`) with centralized `@theme` tokens in `viewer/style.css`.
+- Sunlight-readable light surfaces (`#f5f7fa` canvas, `#ffffff` docked rails and topbar) with **Hangar `#0a1e33`**, **Marine `#16497b`**, **Signal `#f2c900`**, and **Mist `#b9cde0`**.
+- Dark inner PFD/Live Cam stage (`bg-hangar`) so the artificial horizon and live camera feed remain high contrast.
 - Zero-blur solid surfaces (`backdrop-filter` is never used over the 60–144 FPS WebGL canvas).
-- Offline-ready self-hosted typography (**Public Sans** + **JetBrains Mono** with `tabular-nums`) stored in `viewer/public/fonts/`.
-- Harmonized 3D scene and HUD palette where cobalt, amber, white-silver, and crimson each carry a single unambiguous telemetry meaning.
+- Offline-ready self-hosted typography (**Sora** + **Inter** + **IBM Plex Mono** with `tabular-nums`) stored in `viewer/public/fonts/`.
 
 ## Colors
 
-The palette uses cool carbon-graphite neutrals for structural framing paired with one cobalt action accent and strict aviation state colors.
+Defined as Tailwind CSS v4 `@theme` variables in `viewer/style.css`:
 
-### Primary
-- **Avionics Cobalt** (`colors.primary` / `--accent`): Used solely for the primary `Set Target Drop` action, active focus outlines, active icon toggles, timeline scrubber accent, and the 3D UAV flight trail (`#2f81f7`).
-- **Cobalt Bright** (`colors.primary-hover` / `--accent-hover`): Hover state for the primary submit action.
+### Brand & Surface
+- **Canvas** (`--color-canvas`: `#f5f7fa`): App background, metric cells, and secondary button fill.
+- **Surface** (`--color-surface`: `#ffffff`): Top app bar, docked side rails, inputs, legend, attribution, and floating HUD card.
+- **Surface Muted / Hover** (`#edf2f7` / `#e2eaf2`): Segmented pill tracks, muted badges, and hover states.
+- **Hangar** (`--color-hangar`: `#0a1e33`): Primary ink, active segmented pills, compass aircraft silhouette, and PFD/Live Cam stage background.
+- **Marine** (`--color-marine`: `#16497b`, hover `#1d5c9a`): Primary CTA (`Set Target Drop`), active rail/toggle accents, focus rings, caret, and throttle bar normal fill.
+- **Signal** (`--color-signal`: `#f2c900`): Brand star accent, text selection tint, and full-perimeter `RELEASE!` alert highlight (paired with `#0a1e33` ink — never used as text on white).
+- **Mist / Border** (`#b9cde0` / `#d8e2ec`): Hairline dividers, control borders, scrollbars, and hover borders.
 
-### Neutral
-- **Canvas Obsidian** (`colors.canvas-bg` / `--bg-canvas`): Viewport background and grid mode canvas floor (`#111316`).
-- **Rail Carbon** (`colors.surface-rail` / `--surface-rail`): Top app bar (`48px`), docked side rails, replay transport bar, and viewport corner overlays.
-- **Panel Slate** (`colors.surface-panel` / `--surface-panel`): Metric cells, secondary buttons, segmented active buttons, and console log entries.
-- **Field Charcoal** (`colors.surface-input` / `--surface-input`): Coordinate inputs, segmented button wells, and compass dial fill.
-- **Hairline Steel** (`colors.border-subtle` / `--border-subtle`) & **Steel Active** (`colors.border-strong` / `--border-strong`): `1px` structural borders dividing docked rails and interactive controls.
-- **Telemetry White / Muted Pewter / Slate Ash** (`colors.text-primary`, `colors.text-secondary`, `colors.text-tertiary`): Three-step text hierarchy maintaining ≥ 4.5:1 contrast on dark rails.
-
-### Semantic State Roles
-- **Nominal Green** (`colors.status-ok` / `--ok`): `CONNECTED` link status, `RELEASED!` drop state, and positive target submission feedback.
-- **Advisory Amber** (`colors.status-warn` / `--warn`): `RECONNECTING`, `NOT READY` / `GATES BLOCKED`, `RELEASE!` console alert highlight, timeline release-event markers, predicted impact ring, and falling payload trajectory.
-- **Hazard / Armed Red** (`colors.status-danger` / `--danger`): `ARMED` flight warning, `TARGET DROP` bullseye and miss-distance vector, and validation errors. Never used on routine submit buttons.
-- **Vector Cyan** (`colors.wind-vector`): Wind-from vector arrow on both the 2D SVG compass and 3D UAV wind indicator.
+### Semantic State Roles (≥ 4.5:1 Contrast on Light Surfaces)
+- **Nominal Green** (`#15803d` on `#dcfce7`, border `#86efac`): `CONNECTED`, `RELEASED!`, and success feedback.
+- **Info Marine** (`#16497b` on `#e0eefb`, border `#93c5fd`): `FINAL ARMED` and active icon/scale toggles.
+- **Advisory Amber** (`#92400e` on `#fef3c7`, border `#fcd34d`): `RECONNECTING`, `NOT READY` / `GATES BLOCKED`, and `Sim Impact Miss`.
+- **Hazard / Armed Red** (`#b91c1c` on `#fee2e2`, border `#fca5a5`): `ARMED` flight warning, camera stop button (`btn-danger-outline`), and validation errors.
+- **Wind Vector** (`#0284c7`): Wind-from arrow on the light SVG compass dial.
 
 ### Named Rules
-**The Unambiguous Telemetry Rule.** Never introduce decorative neon colors or duplicate state meanings across the 2D HUD and 3D viewport.
+**The Contrast & Telemetry Rule.** Never use `#f2c900` as text on white/light surfaces; use it as a fill/accent paired with `#0a1e33` ink. Keep 3D viewport legend swatches aligned with the actual WebGL marker colors (`#2f81f7`, `#38bdf8`, `#eceef2` with Mist ring, `#d29922`, `#e5534b`).
 
 ## Typography
 
-**Body & UI Font:** Public Sans (`viewer/public/fonts/public-sans-latin*.woff2`), falling back to `"Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif`.
-**Data & Coordinate Font:** JetBrains Mono (`viewer/public/fonts/jetbrains-mono-latin*.woff2`), falling back to `"Cascadia Mono", Consolas, ui-monospace, monospace`.
-
-**Character:** Compact, tabular, high-legibility technical sans paired with zero-ambiguity monospaced figures so rapid telemetry updates and 7-decimal coordinates (`-7.6181431`) never jitter horizontally.
-
-### Hierarchy
-- **Brand Title** (`600`, `13px`, `-0.01em` tracking): Header identifier (`ESPYRO Ground Viewer`).
-- **Section Heading** (`600`, `11px`, uppercase, `0.06em` tracking, secondary color): Docked rail section headers without eyebrows or numeric prefixes.
-- **Primary Kinematic Figures** (`600`, `15px`, JetBrains Mono, `tabular-nums`): Airspeed, Groundspeed, Alt AGL, Heading, and Drop Guidance values.
-- **Secondary KV Values & Inputs** (`600`, `12px`, JetBrains Mono, `tabular-nums`): Mode, Waypoint, Servo PWM, Lat/Lon fields, and GCS console lines.
-- **Field Labels & Captions** (`400`/`500`, `10px–11px`, secondary color): Metric labels, legend items, and attribution.
+**Display & Headings:** Sora (`viewer/public/fonts/sora-*.woff2`, variable `500–700`).
+**Body & UI:** Inter (`viewer/public/fonts/inter-*.woff2`, variable `400–700`).
+**Telemetry & Coordinates:** IBM Plex Mono (`viewer/public/fonts/ibm-plex-mono-{400,600,700}-*.woff2`).
 
 ### Named Rules
-**The Tabular Lock Rule.** Every numeric telemetry readout, countdown, PWM value, coordinate field, and timeline timestamp must declare `font-variant-numeric: tabular-nums`.
+**The Tabular Lock Rule.** Every numeric telemetry readout, countdown, PWM value, coordinate field, and GCS console line must use `font-variant-numeric: tabular-nums`.
 
 ## Layout
 
 The application locks to `100vw × 100vh` (`overflow: hidden` on desktop) as a persistent 3-region workbench:
-- **Top App Bar (`48px` fixed height)**: Brand mark (`28px` borderless SVG emblem `assets/logo-espyro-putih.svg` + title + payload metadata) on the left; Mode (`LIVE`/`REPLAY`), conditional `.tlog` selector, Camera (`Orbit`/`Follow`/`Chase`/`Target`/`Top`), Map Layer (`Satelit`/`OSM`/`Grid`), and `Skala 1:1` / `Focus UAV` actions in the center; `FPS`, `WP` count, `CONNECTED` chip, and Left/Right rail collapse toggles on the right.
-- **Main Grid (`1fr` vertical)**: `grid-template-columns: 278px minmax(0, 1fr) 312px`, collapsing cleanly to `0px` when either rail is toggled off.
-- **Bottom Replay Transport (`50px`, visible only in `REPLAY`)**: Play/Pause button (`Space` shortcut), full-width timeline scrubber with amber release-event ticks, timestamp readout, and segmented speed selector (`0.25x`–`4x`).
-- **Responsive Breakpoint (`<= 1120px`)**: Topbar wraps gracefully and the 3-column grid stacks vertically (`min 280px` 3D viewport above scrollable panels).
+- **Top App Bar (`48px` fixed height on desktop)**: Navy borderless brand mark (`viewer/public/logo-espyro-navy.svg` + `ESPYRO Ground Viewer` + `#f2c900` star + payload metadata), pill segmented groups for Camera (`Follow`/`Chase`/`Target`/`Top`) and Map Layer (`Satelit`/`OSM`/`Grid`), `Skala 1:1` / `Focus UAV` buttons, and right status cluster (`FPS`, `WP`, `CONNECTED` pill, rail collapse toggles).
+- **Main Grid (`1fr` vertical)**: `grid-template-columns: 308px minmax(0, 1fr) 316px`, collapsing cleanly to `0px` when either rail is toggled off.
+- **Responsive Breakpoint (`<= 1120px`)**: Topbar wraps cleanly and the 3-column grid stacks vertically (`minmax(280px, 1fr)` 3D viewport above scrollable panels).
 
-## Elevation & Depth
+## Components & CSS Architecture
 
-**Flat-By-Default Tonal Layering.** Surfaces do not use drop shadows, colored neon halos, or glassmorphic `backdrop-filter: blur()`. Structural hierarchy comes from discrete surface stepping (`#111316` canvas -> `#16181c` rails -> `#1c1f24` metric cells) separated by `1px` `#272b33` hairlines. In the 3D scene, WebGL shadow maps are disabled in favor of a lightweight ground projection disc and vertical drop stem so rendering sustains `60–144+ FPS`.
-
-## Shapes
-
-- **Subtle Instrument Corners**: Segmented wells, buttons, chips, inputs, and metric cells share a uniform `6px` border radius (`4px` for nested segmented tabs, `5px` for dense console rows).
-- **Borderless Brand Emblem**: The white vector ESPYRO emblem sits directly in the topbar at `height: 28px` with no surrounding box, card, or border.
-- **Full-Perimeter State Highlighting**: Alert states (such as `RELEASE!` log items) use a complete `1px` perimeter border with a translucent tinted fill (`rgba(210, 153, 34, 0.14)`), never a single left-edge accent stripe.
-
-## Components
-
-### Buttons & Segmented Controls
-- **Shape:** `6px` radius (`4px` active inner segment).
-- **Primary (`Set Target Drop`):** Solid Avionics Cobalt fill (`#2f81f7`), `#ffffff` label, `6px 10px` padding, `140ms` color transition.
-- **Secondary (`Sync Misi`, `Reset Servo`, `Skala 1:1`):** Panel Slate fill (`#1c1f24`), `1px` `#272b33` border, uniform `1.75px`-stroke inline SVG icons.
-- **Focus Ring:** Crisp `2px solid #2f81f7` with `1px` offset on `:focus-visible`.
-
-### Inputs & Coordinate Fields
-- **Style:** Field Charcoal fill (`#121418`), `#272b33` border (`#383e4a` on hover), `2px` cobalt focus ring, `#2f81f7` caret. Supports decimal dots, Indonesian commas, DMS, and pasted `Lat, Lon` pairs.
-
-### Compass & Timeline Scrubber
-- **Live Vector Compass:** `92×92` SVG dial displaying N/E/S/W ticks, rotating aircraft heading silhouette, and cyan wind-from vector arrow.
-- **Replay Markers:** Vertical `3px × 10px` amber ticks overlaid along the scrubber track at exact payload release timestamps.
+- **Tailwind v4 + Stateful Component Classes**: Structural layout and static surfaces use Tailwind utilities in `viewer/index.html`. Dynamic classes toggled by `viewer/src/main.js` and `viewer/src/hud.js` (`.workbench`, `.seg-btn`, `.btn`, `.btn-danger-outline`, `.status-chip`, `.chip-*`, `.state-pill`, `.pill-*`, `.target-feedback`, `.hud-cam-status`, `.log-item`, `.log-release`, `.hud-float-host`) live in `@layer components` inside `viewer/style.css` without conflicting utility color classes on those HTML elements.
+- **Unlayered `.hidden`**: `.hidden { display: none !important; }` stays unlayered so JS `classList.toggle("hidden", ...)` always overrides Tailwind `flex`/`grid`/`block` utilities.
+- **Root Custom Properties**: `--accent` (`#16497b`) and `--warn` (`#b45309`) remain on `:root` because `main.js` assigns `hud.throttleBar.style.background` inline.
+- **Original White Brand Asset Preserved**: `assets/logo-espyro-putih.svg` remains untouched for backend/test compatibility; the light topbar serves `viewer/public/logo-espyro-navy.svg`.
 
 ## Do's and Don'ts
 
 ### Do:
 - **Do** keep all routine numeric DOM telemetry updates throttled (`~12 Hz`) and diff-checked so the WebGL loop runs unimpeded at `60–144 FPS`.
-- **Do** render all 3D map tiles with `depthWrite: false, depthTest: false` at `y = 0` and foreground telemetry markers at `renderOrder >= 25`.
-- **Do** use self-hosted font assets in `viewer/public/fonts/` so the viewer operates 100% offline in the field.
+- **Do** keep `Sora`, `Inter`, and `IBM Plex Mono` self-hosted in `viewer/public/fonts/` so the viewer operates 100% offline in the field.
+- **Do** write complete Tailwind class strings (never dynamically concatenate partial class names) when updating `main.js` or `hud.js`.
+- **Do** respect `prefers-reduced-motion`.
 
 ### Don't:
-- **Don't** add `backdrop-filter: blur`, glowing neon dots, gradient text, eyebrow labels over headings, or single-side accent borders.
+- **Don't** add `backdrop-filter: blur`, glowing neon dots, gradient text, eyebrow labels over headings, section numbers, or single-side accent borders.
+- **Don't** modify `assets/logo-espyro-putih.svg` (asserted by `tests/verify_stage3_e2e.py`).
 - **Don't** overwrite focused or user-edited `#tgt-lat` / `#tgt-lon` inputs when periodic WebSocket `metadata` frames arrive.
-- **Don't** wrap the ESPYRO SVG brand logo in a bordered box or switch it back to the uncropped raster PNG.

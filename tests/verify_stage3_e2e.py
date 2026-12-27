@@ -248,3 +248,124 @@ def test_wp_target_mode_and_emergency_failsafe_config() -> None:
     runtime.set_target("-7.6181431", "112.8505379", alt_rel_home_m=0.0)
     assert "DRP_TGT_WP" in runtime._pending_params
     assert runtime._pending_params["DRP_TGT_WP"]["value"] == 0.0
+
+
+def test_extended_telemetry_mavlink_parsing() -> None:
+    """Verifikasi parsing baterai, GPS, jarak WP, RSSI radio/RC, dan link quality (plus sentinel invalid)."""
+    state = make_empty_state()
+
+    class DummySysStatus:
+        voltage_battery = 15840
+        current_battery = 1235
+        battery_remaining = 78
+        drop_rate_comm = 250
+
+        def get_type(self) -> str:
+            return "SYS_STATUS"
+
+    class DummyBatteryStatus:
+        current_consumed = 1420
+        current_battery = 1300
+        battery_remaining = 77
+        voltages = [3950, 3960, 3960, 3970, 65535]
+
+        def get_type(self) -> str:
+            return "BATTERY_STATUS"
+
+    class DummyGps:
+        fix_type = 3
+        satellites_visible = 14
+        eph = 92
+
+        def get_type(self) -> str:
+            return "GPS_RAW_INT"
+
+    class DummyNav:
+        wp_dist = 185.5
+
+        def get_type(self) -> str:
+            return "NAV_CONTROLLER_OUTPUT"
+
+    class DummyRadio:
+        rssi = 190
+
+        def get_type(self) -> str:
+            return "RADIO_STATUS"
+
+    class DummyRc:
+        rssi = 200
+
+        def get_type(self) -> str:
+            return "RC_CHANNELS"
+
+    apply_mavlink_message(state, DummySysStatus())
+    assert state["battery_v"] == pytest.approx(15.84)
+    assert state["battery_a"] == pytest.approx(12.35)
+    assert state["battery_pct"] == 78
+    assert state["link_drop_pct"] == pytest.approx(2.5)
+
+    apply_mavlink_message(state, DummyBatteryStatus())
+    assert state["battery_mah"] == 1420
+    # SYS_STATUS values stay primary when already populated
+    assert state["battery_v"] == pytest.approx(15.84)
+    assert state["battery_a"] == pytest.approx(12.35)
+    assert state["battery_pct"] == 78
+
+    apply_mavlink_message(state, DummyGps())
+    assert state["gps_fix"] == 3
+    assert state["gps_sats"] == 14
+    assert state["gps_hdop"] == pytest.approx(0.92)
+
+    apply_mavlink_message(state, DummyNav())
+    assert state["wp_dist_m"] == pytest.approx(185.5)
+
+    apply_mavlink_message(state, DummyRadio())
+    assert state["radio_rssi"] == 190
+
+    apply_mavlink_message(state, DummyRc())
+    assert state["rc_rssi"] == 200
+
+    # Fallback BATTERY_STATUS + invalid sentinel ignoring
+    empty = make_empty_state()
+
+    class DummyInvalidSys:
+        voltage_battery = 65535
+        current_battery = -1
+        battery_remaining = -1
+        drop_rate_comm = 0
+
+        def get_type(self) -> str:
+            return "SYS_STATUS"
+
+    class DummyInvalidGps:
+        fix_type = 1
+        satellites_visible = 255
+        eph = 65535
+
+        def get_type(self) -> str:
+            return "GPS_RAW_INT"
+
+    class DummyInvalidRadio:
+        rssi = 255
+
+        def get_type(self) -> str:
+            return "RADIO_STATUS"
+
+    apply_mavlink_message(empty, DummyInvalidSys())
+    assert empty["battery_v"] is None
+    assert empty["battery_a"] is None
+    assert empty["battery_pct"] == -1
+
+    apply_mavlink_message(empty, DummyBatteryStatus())
+    assert empty["battery_v"] == pytest.approx(15.84)
+    assert empty["battery_a"] == pytest.approx(13.0)
+    assert empty["battery_pct"] == 77
+    assert empty["battery_mah"] == 1420
+
+    apply_mavlink_message(empty, DummyInvalidGps())
+    assert empty["gps_fix"] == 1
+    assert empty["gps_sats"] == 0
+    assert empty["gps_hdop"] is None
+
+    apply_mavlink_message(empty, DummyInvalidRadio())
+    assert empty["radio_rssi"] is None

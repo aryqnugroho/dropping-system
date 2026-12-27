@@ -41,7 +41,7 @@ function makeTextSprite(text, color = "#eceef2", scale = 14) {
   ctx.fill();
   ctx.stroke();
 
-  ctx.font = '600 30px "Public Sans", "Segoe UI", system-ui, sans-serif';
+  ctx.font = '600 30px "Inter", "Segoe UI", system-ui, sans-serif';
   ctx.fillStyle = color;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";

@@ -12,6 +12,8 @@
     "three": "^0.172.0"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "tailwindcss": "^4.3.5",
     "vite": "^6.1.0"
   }
 }

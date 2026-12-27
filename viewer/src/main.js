@@ -5,16 +5,18 @@ import {
   parseCoordToE7,
   trySplitCoordPair
 } from "./coordParser.js";
+import { degE7ToNED } from "./coords.js";
 import { FlightHud } from "./hud.js";
 import { DropScene3D } from "./scene.js";
 
-const STAT_LABELS = {
-  "-1": ["NOT READY", "pill-warn"],
-  "0": ["STANDBY", "pill-muted"],
-  "1": ["FINAL ARMED", "pill-info"],
-  "2": ["GATES BLOCKED", "pill-warn"],
-  "3": ["RELEASED!", "pill-ok"],
-  "4": ["EMRG DROP!", "pill-warn"]
+const GPS_FIX_LABELS = {
+  0: ["No GPS", "text-danger"],
+  1: ["No Fix", "text-danger"],
+  2: ["2D Fix", "text-warn"],
+  3: ["3D Fix", "text-ok"],
+  4: ["DGPS", "text-ok"],
+  5: ["RTK Flt", "text-ok"],
+  6: ["RTK Fix", "text-ok"]
 };
 
 const MAP_ATTRIB = {
@@ -27,6 +29,24 @@ const EXPAND_ICON =
   '<polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line>';
 const DOCK_ICON =
   '<polyline points="4 14 10 14 10 20"></polyline><polyline points="20 10 14 10 14 4"></polyline><line x1="14" y1="10" x2="21" y2="3"></line><line x1="3" y1="21" x2="10" y2="14"></line>';
+
+function formatDistance(distM) {
+  if (!Number.isFinite(distM)) return "--";
+  if (distM >= 1000) return `${(distM / 1000).toFixed(2)} km`;
+  if (distM < 100) return `${distM.toFixed(1)} m`;
+  return `${distM.toFixed(0)} m`;
+}
+
+function formatDuration(sec) {
+  const s = Math.max(0, Math.floor(sec || 0));
+  const hrs = Math.floor(s / 3600);
+  const mins = Math.floor((s % 3600) / 60);
+  const rem = s % 60;
+  if (hrs > 0) {
+    return `${hrs}:${String(mins).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
+  }
+  return `${String(mins).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
+}
 
 function setText(el, val) {
   if (el && el.textContent !== val) {
@@ -58,8 +78,11 @@ async function boot() {
   const elMapAttrib = document.getElementById("map-attrib");
   const elTrueScale = document.getElementById("true-scale-toggle");
   const elFocusUav = document.getElementById("btn-focus-uav");
-  const elToggleLeft = document.getElementById("btn-toggle-left");
-  const elToggleRight = document.getElementById("btn-toggle-right");
+  const elLeftResizer = document.getElementById("left-rail-resizer");
+  const elToggleMessages = document.getElementById("btn-toggle-messages");
+  const elMessagesPopup = document.getElementById("messages-popup");
+  const elCloseMessages = document.getElementById("btn-close-messages");
+  const elMsgUnreadBadge = document.getElementById("msg-unread-badge");
 
   const elHudDockHost = document.getElementById("hud-dock-host");
   const elHudFloatHost = document.getElementById("hud-float-host");
@@ -68,7 +91,6 @@ async function boot() {
   const elHudExpandIcon = document.getElementById("icon-hud-expand");
 
   const elLogList = document.getElementById("status-log");
-  const elClearLogBtn = document.getElementById("btn-clear-log");
 
   const elTargetForm = document.getElementById("target-form");
   const elTgtLat = document.getElementById("tgt-lat");
@@ -78,23 +100,26 @@ async function boot() {
   const elSyncWpBtn = document.getElementById("btn-sync-wp");
   const elResetDropBtn = document.getElementById("btn-reset-drop");
 
-  const elCompassUav = document.getElementById("compass-uav");
-  const elCompassWind = document.getElementById("compass-wind");
-
   const hud = {
-    mode: document.getElementById("hud-mode"),
-    armed: document.getElementById("hud-armed"),
-    ias: document.getElementById("hud-ias"),
-    gs: document.getElementById("hud-gs"),
-    alt: document.getElementById("hud-alt"),
-    hdg: document.getElementById("hud-hdg"),
-    att: document.getElementById("hud-att"),
-    wind: document.getElementById("hud-wind"),
-    wp: document.getElementById("hud-wp"),
-    throttle: document.getElementById("hud-throttle"),
-    throttleBar: document.getElementById("hud-throttle-bar"),
-    servo: document.getElementById("hud-servo"),
-    dropStat: document.getElementById("hud-drop-stat"),
+    battV: document.getElementById("tel-batt-v"),
+    battPct: document.getElementById("tel-batt-pct"),
+    battA: document.getElementById("tel-batt-a"),
+    battMah: document.getElementById("tel-batt-mah"),
+    gpsFix: document.getElementById("tel-gps-fix"),
+    gpsSat: document.getElementById("tel-gps-sat"),
+    as: document.getElementById("tel-as"),
+    gs: document.getElementById("tel-gs"),
+    alt: document.getElementById("tel-alt"),
+    roll: document.getElementById("tel-roll"),
+    pitch: document.getElementById("tel-pitch"),
+    yaw: document.getElementById("tel-yaw"),
+    distHome: document.getElementById("tel-dist-home"),
+    distWp: document.getElementById("tel-dist-wp"),
+    wpTarget: document.getElementById("tel-wp-target"),
+    distTraveled: document.getElementById("tel-dist-traveled"),
+    timeAir: document.getElementById("tel-time-air"),
+    signal: document.getElementById("tel-signal"),
+    signalSrc: document.getElementById("tel-signal-src"),
     distRel: document.getElementById("hud-dist-rel"),
     tgo: document.getElementById("hud-tgo"),
     xtk: document.getElementById("hud-xtk"),
@@ -133,12 +158,23 @@ async function boot() {
   let ws = null;
   let lastHudPaintMs = 0;
   let lastDiscreteKey = "";
-  let lastCompassHdg = -999;
-  let lastCompassWind = -999;
   let targetFormDirty = false;
   let targetHydratedOnce = false;
   let requestedLiveOnce = false;
   let hudExpanded = false;
+  let messagesOpen = false;
+  let unreadMessages = 0;
+
+  let latestMission = null;
+  let homeLatE7 = 0;
+  let homeLonE7 = 0;
+  let distTraveledM = 0;
+  let timeInAirS = 0;
+  let lastSampleLatE7 = 0;
+  let lastSampleLonE7 = 0;
+  let lastSampleNowMs = 0;
+  let lastSampleTRelS = -1;
+  let wasArmed = false;
 
   let latestTelemetry = {
     airspeed: 0,
@@ -178,6 +214,27 @@ async function boot() {
     }
   }
 
+  function updateUnreadBadge() {
+    if (!elMsgUnreadBadge) return;
+    if (unreadMessages > 0 && !messagesOpen) {
+      elMsgUnreadBadge.textContent = unreadMessages > 99 ? "99+" : String(unreadMessages);
+      elMsgUnreadBadge.classList.remove("hidden");
+    } else {
+      elMsgUnreadBadge.classList.add("hidden");
+    }
+  }
+
+  function setMessagesOpen(open) {
+    messagesOpen = Boolean(open);
+    elMessagesPopup?.classList.toggle("hidden", !messagesOpen);
+    elToggleMessages?.classList.toggle("active", messagesOpen);
+    elToggleMessages?.setAttribute("aria-pressed", String(messagesOpen));
+    if (messagesOpen) {
+      unreadMessages = 0;
+    }
+    updateUnreadBadge();
+  }
+
   function appendLog(txt) {
     const emptyEl = elLogList.querySelector(".log-empty");
     if (emptyEl) emptyEl.remove();
@@ -189,10 +246,11 @@ async function boot() {
     while (elLogList.children.length > 50) {
       elLogList.removeChild(elLogList.lastChild);
     }
-  }
 
-  function clearLog() {
-    elLogList.innerHTML = '<div class="log-empty">Log dibersihkan. Menunggu pesan baru...</div>';
+    if (!messagesOpen) {
+      unreadMessages += 1;
+      updateUnreadBadge();
+    }
   }
 
   function sendCmd(obj) {
@@ -201,22 +259,43 @@ async function boot() {
     }
   }
 
-  function updateCompass(hdgDeg, windFromDeg, windSpd) {
-    const hdg = Math.round(hdgDeg || 0);
-    if (Math.abs(hdg - lastCompassHdg) >= 0.5) {
-      elCompassUav.setAttribute("transform", `rotate(${hdg} 50 50)`);
-      lastCompassHdg = hdg;
+  function updateFlightSessionStats(f, nowMs) {
+    const tRel = Number(f.t_rel_s ?? 0);
+    const armed = Boolean(f.armed);
+    const alt = Number(f.alt_agl_m || 0);
+    const gs = Number(f.groundspeed || 0);
+
+    const jumpedBackward = lastSampleTRelS >= 0 && tRel + 0.5 < lastSampleTRelS;
+    const freshArmOnGround = !wasArmed && armed && alt < 5.0;
+    if (jumpedBackward || freshArmOnGround) {
+      distTraveledM = 0;
+      timeInAirS = 0;
+      lastSampleLatE7 = 0;
+      lastSampleLonE7 = 0;
     }
-    if ((windSpd || 0) >= 0.1) {
-      const wDir = ((Math.round(windFromDeg || 0) % 360) + 360) % 360;
-      if (Math.abs(wDir - lastCompassWind) >= 0.5 || elCompassWind.getAttribute("opacity") !== "0.95") {
-        elCompassWind.setAttribute("transform", `rotate(${wDir} 50 50)`);
-        elCompassWind.setAttribute("opacity", "0.95");
-        lastCompassWind = wDir;
+
+    if (lastSampleNowMs > 0) {
+      const dtS = Math.max(0, Math.min(2.0, (nowMs - lastSampleNowMs) / 1000));
+      if (armed && (alt > 3.0 || gs > 4.0)) {
+        timeInAirS += dtS;
       }
-    } else if (elCompassWind.getAttribute("opacity") !== "0.2") {
-      elCompassWind.setAttribute("opacity", "0.2");
     }
+
+    if (f.lat_e7 && f.lon_e7) {
+      if (armed && gs >= 0.5 && lastSampleLatE7 !== 0 && lastSampleLonE7 !== 0) {
+        const step = degE7ToNED(f.lat_e7, f.lon_e7, 0, lastSampleLatE7, lastSampleLonE7);
+        const stepDist = Math.hypot(step.n, step.e);
+        if (stepDist <= 200.0) {
+          distTraveledM += stepDist;
+        }
+      }
+      lastSampleLatE7 = f.lat_e7;
+      lastSampleLonE7 = f.lon_e7;
+    }
+
+    lastSampleNowMs = nowMs;
+    lastSampleTRelS = tRel;
+    wasArmed = armed;
   }
 
   function renderTelemetryHud(f, dropEvt, forcePaint = false) {
@@ -225,47 +304,108 @@ async function boot() {
       for (const t of f.status_texts) appendLog(t);
     }
 
+    const nowMs = performance.now();
+    updateFlightSessionStats(f, nowMs);
+
     const drp = f.drop || {};
     const statKey = drp.DRP_STAT !== undefined ? String(Math.round(drp.DRP_STAT)) : "0";
-    const thr = Math.max(0, Math.min(100, Math.round(Number(f.throttle || 0))));
-    const discreteKey = `${f.mode}|${f.armed}|${f.wp_seq}|${statKey}`;
-    const nowMs = performance.now();
-
+    const discreteKey = `${f.mode}|${f.armed}|${f.wp_seq}|${f.gps_fix}|${statKey}`;
     if (!forcePaint && discreteKey === lastDiscreteKey && nowMs - lastHudPaintMs < 80) {
       return;
     }
     lastDiscreteKey = discreteKey;
     lastHudPaintMs = nowMs;
 
-    setText(hud.mode, f.mode || "--");
-    setText(hud.armed, f.armed ? "ARMED" : "DISARMED");
-    setClass(hud.armed, f.armed ? "state-pill pill-danger" : "state-pill pill-muted");
+    // Baris 1: Baterai (V) | Arus (A) | Status GPS
+    const bPct = Number(f.battery_pct ?? -1);
+    const bTone =
+      bPct >= 0 && bPct <= 20
+        ? "text-danger"
+        : bPct >= 0 && bPct <= 35
+          ? "text-warn"
+          : "text-hangar";
+    setText(hud.battV, f.battery_v != null ? `${Number(f.battery_v).toFixed(2)} V` : "--");
+    setClass(hud.battV, `mono w-full truncate text-[13px] leading-tight font-semibold ${bTone}`);
+    setText(hud.battPct, bPct >= 0 ? `${bPct}%` : "--%");
 
-    setText(hud.ias, `${(f.airspeed || 0).toFixed(1)} m/s`);
-    setText(hud.gs, `${(f.groundspeed || 0).toFixed(1)} m/s`);
-    setText(hud.alt, `${(f.alt_agl_m || 0).toFixed(1)} m`);
-    setText(hud.hdg, `${Math.round(f.heading_deg || 0)}°`);
+    setText(hud.battA, f.battery_a != null ? `${Number(f.battery_a).toFixed(1)} A` : "--");
+    setText(hud.battMah, f.battery_mah != null ? `${Math.round(Number(f.battery_mah))} mAh` : "-- mAh");
 
-    const rDeg = ((f.roll || 0) * 180) / Math.PI;
-    const pDeg = ((f.pitch || 0) * 180) / Math.PI;
-    const wSpd = f.wind_speed || 0;
-    const wFromNorm = ((Math.round(f.wind_from_deg || 0) % 360) + 360) % 360;
-    setText(hud.att, `${rDeg.toFixed(1)}° / ${pDeg.toFixed(1)}°`);
-    setText(hud.wind, wSpd >= 0.1 ? `${wSpd.toFixed(1)} m/s @ ${wFromNorm}°` : "0.0 m/s @ --");
-    setText(hud.wp, `WP ${f.wp_seq ?? 0}`);
-    setText(hud.throttle, `${thr}%`);
-    if (hud.throttleBar) {
-      hud.throttleBar.style.width = `${thr}%`;
-      hud.throttleBar.style.background = thr >= 85 ? "var(--warn)" : "var(--accent)";
+    const fixNum = Number(f.gps_fix ?? 0);
+    const [fixLabel, fixTone] = GPS_FIX_LABELS[fixNum] || ["No GPS", "text-danger"];
+    setText(hud.gpsFix, fixLabel);
+    setClass(hud.gpsFix, `mono w-full truncate text-[13px] leading-tight font-semibold ${fixTone}`);
+    const sats = Number(f.gps_sats ?? 0);
+    const hdopStr = f.gps_hdop != null ? ` · ${Number(f.gps_hdop).toFixed(1)}` : "";
+    setText(hud.gpsSat, `${sats} sat${hdopStr}`);
+
+    // Baris 2: AS | GS | Altitude
+    setText(hud.as, `${Number(f.airspeed || 0).toFixed(1)} m/s`);
+    setText(hud.gs, `${Number(f.groundspeed || 0).toFixed(1)} m/s`);
+    setText(hud.alt, `${Number(f.alt_agl_m || 0).toFixed(1)} m`);
+
+    // Baris 3: Roll | Pitch | Yaw
+    const rDeg = (Number(f.roll || 0) * 180) / Math.PI;
+    const pDeg = (Number(f.pitch || 0) * 180) / Math.PI;
+    const yawDeg = (((Number(f.yaw || 0) * 180) / Math.PI) % 360 + 360) % 360;
+    setText(hud.roll, `${rDeg.toFixed(1)}°`);
+    setText(hud.pitch, `${pDeg.toFixed(1)}°`);
+    setText(hud.yaw, `${yawDeg.toFixed(1)}°`);
+
+    // Baris 4: Jarak Home | Jarak WP | WP Tujuan
+    const refHomeLatE7 = homeLatE7 || scene3d.originLatE7;
+    const refHomeLonE7 = homeLonE7 || scene3d.originLonE7;
+    if (f.lat_e7 && f.lon_e7 && refHomeLatE7 && refHomeLonE7) {
+      const dHome = degE7ToNED(f.lat_e7, f.lon_e7, 0, refHomeLatE7, refHomeLonE7);
+      setText(hud.distHome, formatDistance(Math.hypot(dHome.n, dHome.e)));
+    } else {
+      setText(hud.distHome, "--");
     }
-    setText(hud.servo, `${f.servo8_pwm ?? 1100} µs`);
 
-    updateCompass(f.heading_deg, f.wind_from_deg, f.wind_speed);
+    if (f.wp_dist_m != null && Number.isFinite(Number(f.wp_dist_m))) {
+      setText(hud.distWp, formatDistance(Math.max(0, Number(f.wp_dist_m))));
+    } else if (f.lat_e7 && f.lon_e7 && latestMission?.waypoints) {
+      const targetWp = latestMission.waypoints.find((w) => Number(w.seq) === Number(f.wp_seq));
+      if (targetWp && targetWp.lat_e7 && targetWp.lon_e7) {
+        const dWp = degE7ToNED(f.lat_e7, f.lon_e7, 0, targetWp.lat_e7, targetWp.lon_e7);
+        setText(hud.distWp, formatDistance(Math.hypot(dWp.n, dWp.e)));
+      } else {
+        setText(hud.distWp, "--");
+      }
+    } else {
+      setText(hud.distWp, "--");
+    }
+    setText(hud.wpTarget, `WP ${f.wp_seq ?? 0}`);
 
-    const [statTxt, statCls] = STAT_LABELS[statKey] || ["STANDBY", "pill-muted"];
-    setText(hud.dropStat, statTxt);
-    setClass(hud.dropStat, `state-pill ${statCls}`);
+    // Baris 5: Dist Traveled | Time in Air | Sinyal
+    setText(hud.distTraveled, formatDistance(distTraveledM));
+    setText(hud.timeAir, formatDuration(timeInAirS));
 
+    let sigPct = null;
+    let sigSrc = "No RSSI";
+    if (f.radio_rssi != null && Number(f.radio_rssi) >= 0) {
+      sigPct = Math.round(Math.min(100, (Number(f.radio_rssi) / 254) * 100));
+      sigSrc = "Radio";
+    } else if (f.rc_rssi != null && Number(f.rc_rssi) >= 0) {
+      sigPct = Math.round(Math.min(100, (Number(f.rc_rssi) / 254) * 100));
+      sigSrc = "RC";
+    } else if (f.link_drop_pct != null && Number.isFinite(Number(f.link_drop_pct))) {
+      sigPct = Math.round(Math.max(0, Math.min(100, 100 - Number(f.link_drop_pct))));
+      sigSrc = "Link";
+    }
+    const sigTone =
+      sigPct === null
+        ? "text-hangar"
+        : sigPct >= 70
+          ? "text-ok"
+          : sigPct >= 40
+            ? "text-warn"
+            : "text-danger";
+    setText(hud.signal, sigPct !== null ? `${sigPct}%` : "--");
+    setClass(hud.signal, `mono w-full truncate text-[13px] leading-tight font-semibold ${sigTone}`);
+    setText(hud.signalSrc, sigSrc);
+
+    // Dropping telemetry
     setText(hud.distRel, drp.DRP_DIST !== undefined ? `${drp.DRP_DIST.toFixed(1)} m` : "--");
     setText(hud.tgo, drp.DRP_TGO !== undefined ? `${drp.DRP_TGO.toFixed(2)} s` : "--");
     setText(hud.xtk, drp.DRP_XTK !== undefined ? `${drp.DRP_XTK.toFixed(2)} m` : "--");
@@ -330,6 +470,11 @@ async function boot() {
         }
 
         if (msg.mission) {
+          latestMission = msg.mission;
+          if (msg.mission.home && msg.mission.home.lat_e7 && msg.mission.home.lon_e7) {
+            homeLatE7 = Number(msg.mission.home.lat_e7);
+            homeLonE7 = Number(msg.mission.home.lon_e7);
+          }
           scene3d.setMission(msg.mission);
           const navCount = (msg.mission.waypoints || []).filter((w) => w.seq > 0).length;
           setText(elWpBadge, `${navCount} WP`);
@@ -422,8 +567,6 @@ async function boot() {
     setFeedback("Perintah reset servo drop dikirim ke FC.", "ok");
   });
 
-  elClearLogBtn.addEventListener("click", clearLog);
-
   elCamBtns.forEach((btn) => {
     btn.addEventListener("click", () => {
       const cam = btn.dataset.cam;
@@ -457,17 +600,98 @@ async function boot() {
     setHudExpanded(!hudExpanded);
   });
 
-  elToggleLeft.addEventListener("click", () => {
-    const collapsed = workbench.classList.toggle("left-collapsed");
-    elToggleLeft.classList.toggle("active", !collapsed);
-    elToggleLeft.setAttribute("aria-pressed", String(!collapsed));
+  const LEFT_W_STORAGE_KEY = "espyro.layout.leftWidth";
+  const LEFT_W_DEFAULT = 308;
+  const LEFT_W_MIN = 240;
+
+  function clampLeftWidth(px) {
+    const maxW = Math.max(LEFT_W_MIN, Math.min(560, Math.floor(window.innerWidth * 0.5)));
+    return Math.max(LEFT_W_MIN, Math.min(maxW, Math.round(px)));
+  }
+
+  function applyLeftWidth(px, persist = false) {
+    const next = clampLeftWidth(px);
+    document.documentElement.style.setProperty("--left-w", `${next}px`);
     flightHud.resize();
+    if (persist) {
+      try {
+        window.localStorage.setItem(LEFT_W_STORAGE_KEY, String(next));
+      } catch {
+        // Abaikan jika localStorage tidak tersedia
+      }
+    }
+    return next;
+  }
+
+  let currentLeftWidth = LEFT_W_DEFAULT;
+  try {
+    const saved = Number(window.localStorage.getItem(LEFT_W_STORAGE_KEY));
+    if (Number.isFinite(saved) && saved >= LEFT_W_MIN) {
+      currentLeftWidth = saved;
+    }
+  } catch {
+    // Abaikan jika localStorage tidak tersedia
+  }
+  currentLeftWidth = applyLeftWidth(currentLeftWidth, false);
+
+  if (elLeftResizer) {
+    let activePointerId = null;
+
+    const finishResize = () => {
+      if (activePointerId === null) return;
+      try {
+        elLeftResizer.releasePointerCapture(activePointerId);
+      } catch {
+        // noop
+      }
+      activePointerId = null;
+      document.body.classList.remove("is-resizing");
+      elLeftResizer.classList.remove("is-resizing");
+      currentLeftWidth = applyLeftWidth(currentLeftWidth, true);
+    };
+
+    elLeftResizer.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      activePointerId = e.pointerId;
+      try {
+        elLeftResizer.setPointerCapture(e.pointerId);
+      } catch {
+        // noop
+      }
+      document.body.classList.add("is-resizing");
+      elLeftResizer.classList.add("is-resizing");
+    });
+
+    elLeftResizer.addEventListener("pointermove", (e) => {
+      if (activePointerId !== e.pointerId) return;
+      currentLeftWidth = applyLeftWidth(e.clientX, false);
+    });
+
+    elLeftResizer.addEventListener("pointerup", finishResize);
+    elLeftResizer.addEventListener("pointercancel", finishResize);
+
+    elLeftResizer.addEventListener("dblclick", () => {
+      currentLeftWidth = applyLeftWidth(LEFT_W_DEFAULT, true);
+    });
+  }
+
+  window.addEventListener("resize", () => {
+    currentLeftWidth = applyLeftWidth(currentLeftWidth, false);
   });
 
-  elToggleRight.addEventListener("click", () => {
-    const collapsed = workbench.classList.toggle("right-collapsed");
-    elToggleRight.classList.toggle("active", !collapsed);
-    elToggleRight.setAttribute("aria-pressed", String(!collapsed));
+  elToggleMessages?.addEventListener("click", () => {
+    setMessagesOpen(!messagesOpen);
+  });
+
+  elCloseMessages?.addEventListener("click", () => {
+    setMessagesOpen(false);
+  });
+
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && messagesOpen) {
+      setMessagesOpen(false);
+    }
   });
 
   connectWS();

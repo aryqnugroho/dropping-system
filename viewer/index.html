@@ -11,24 +11,41 @@
     <title>ESPYRO Ground Viewer — 3D Payload Drop Simulation</title>
   </head>
   <body>
-    <div id="app">
-      <header class="topbar">
-        <div class="brand">
+    <div id="app" class="flex h-full w-full flex-col">
+      <header
+        class="z-10 flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border bg-surface px-4 py-3 lg:flex-nowrap"
+      >
+        <div class="flex min-w-0 items-center gap-3">
           <img
-            src="/assets/logo-espyro-putih.svg"
+            src="/assets/logo-espyro.png"
             alt="Logo ESPYRO"
-            class="brand-logo"
+            class="block h-10 w-auto shrink-0"
           />
-          <div class="brand-copy">
-            <h1 class="brand-title">ESPYRO Ground Viewer</h1>
-            <div class="brand-sub" id="payload-spec">
+          <div
+            class="flex min-w-0 flex-col justify-center gap-0.5 leading-tight"
+          >
+            <div class="flex items-center gap-1.5">
+              <h1
+                class="m-0 font-display text-[13px] font-bold tracking-[-0.02em] whitespace-nowrap text-hangar"
+              >
+                ESPYRO Ground Viewer
+              </h1>
+            </div>
+            <div
+              class="max-w-[200px] overflow-hidden text-[11px] text-ellipsis whitespace-nowrap text-ink-muted tabular-nums"
+              id="payload-spec"
+            >
               0.50 kg | 14.5×7.0×6.5 cm | Cd=1.05
             </div>
           </div>
         </div>
 
-        <div class="toolbar">
-          <div class="seg-group" role="group" aria-label="Mode Kamera">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <div
+            class="inline-flex items-center gap-0.5 rounded-full border border-border bg-surface-muted p-0.5"
+            role="group"
+            aria-label="Mode Kamera"
+          >
             <button type="button" class="seg-btn active" data-cam="follow">
               Follow
             </button>
@@ -41,7 +58,11 @@
             <button type="button" class="seg-btn" data-cam="top">Top</button>
           </div>
 
-          <div class="seg-group" role="group" aria-label="Lapisan Peta">
+          <div
+            class="inline-flex items-center gap-0.5 rounded-full border border-border bg-surface-muted p-0.5"
+            role="group"
+            aria-label="Lapisan Peta"
+          >
             <button type="button" class="seg-btn active" data-map="satellite">
               Satelit
             </button>
@@ -49,7 +70,7 @@
             <button type="button" class="seg-btn" data-map="grid">Grid</button>
           </div>
 
-          <div class="tool-actions">
+          <div class="inline-flex items-center gap-1.5">
             <button
               type="button"
               id="true-scale-toggle"
@@ -86,7 +107,7 @@
           </div>
         </div>
 
-        <div class="status-cluster">
+        <div class="flex items-center gap-2">
           <span
             id="fps-badge"
             class="status-chip mono"
@@ -104,17 +125,18 @@
             <span id="conn-text">CONNECTING</span>
           </span>
 
-          <div class="rail-toggles">
+          <div class="ml-0.5 inline-flex items-center gap-1">
             <button
               type="button"
-              id="btn-toggle-left"
-              class="btn btn-icon active"
-              aria-pressed="true"
-              title="Tampilkan/sembunyikan panel telemetri"
+              id="btn-toggle-messages"
+              class="btn btn-compact"
+              aria-pressed="false"
+              aria-controls="messages-popup"
+              title="Buka/tutup pop-up pesan STATUSTEXT dari autopilot"
             >
               <svg
-                width="15"
-                height="15"
+                width="14"
+                height="14"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
@@ -123,31 +145,16 @@
                 stroke-linejoin="round"
                 aria-hidden="true"
               >
-                <rect x="3" y="4" width="18" height="16" rx="2" />
-                <line x1="9" y1="4" x2="9" y2="20" />
+                <path
+                  d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"
+                />
               </svg>
-            </button>
-            <button
-              type="button"
-              id="btn-toggle-right"
-              class="btn btn-icon active"
-              aria-pressed="true"
-              title="Tampilkan/sembunyikan panel target &amp; log"
-            >
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.75"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
+              <span>Messages</span>
+              <span
+                id="msg-unread-badge"
+                class="hidden mono inline-flex min-w-4 items-center justify-center rounded-full bg-signal px-1.5 text-[10px] leading-4 font-bold text-hangar"
+                >0</span
               >
-                <rect x="3" y="4" width="18" height="16" rx="2" />
-                <line x1="15" y1="4" x2="15" y2="20" />
-              </svg>
             </button>
           </div>
         </div>
@@ -155,17 +162,19 @@
 
       <main class="workbench" id="workbench">
         <aside
-          class="rail rail-left"
+          class="rail-left flex min-h-0 flex-col overflow-x-hidden overflow-y-auto bg-surface [contain:layout_style]"
           id="rail-left"
           aria-label="Panel HUD, Telemetri, dan Panduan Drop"
         >
-          <section class="rail-section hud-dock-section" id="hud-dock-host">
-            <div id="hud-card" class="hud-card">
-              <div class="section-head hud-head">
-                <h2 class="section-title">HUD</h2>
-                <div class="hud-head-actions">
+          <section
+            class="border-b border-border px-2.5 py-2.5"
+            id="hud-dock-host"
+          >
+            <div id="hud-card" class="flex flex-col gap-1.5">
+              <div class="flex items-center justify-end gap-2">
+                <div class="inline-flex items-center gap-1.5">
                   <div
-                    class="seg-group seg-group-compact"
+                    class="inline-flex items-center gap-0.5 rounded-full border border-border bg-surface-muted p-0.5"
                     role="group"
                     aria-label="Latar Belakang HUD"
                   >
@@ -212,36 +221,39 @@
                 </div>
               </div>
 
-              <div id="hud-stage" class="hud-stage">
+              <div
+                id="hud-stage"
+                class="hud-stage relative w-full overflow-hidden rounded-xl border border-mist/70 bg-hangar"
+              >
                 <video
                   id="hud-video"
-                  class="hud-media hidden"
+                  class="hidden absolute inset-0 block h-full w-full object-cover"
                   autoplay
                   playsinline
                   muted
                 ></video>
                 <img
                   id="hud-mjpeg"
-                  class="hud-media hidden"
+                  class="hidden absolute inset-0 block h-full w-full object-cover"
                   alt="Live camera stream"
                 />
                 <div
                   id="hud-cam-placeholder"
-                  class="hud-cam-placeholder hidden"
+                  class="hidden absolute inset-0 z-[1] flex items-center justify-center bg-hangar px-4 py-7 text-center text-[11px] leading-snug text-mist"
                 >
                   Pilih kamera USB atau masukkan URL stream untuk menampilkan
                   POV Live Cam.
                 </div>
                 <canvas
                   id="hud-canvas"
-                  class="hud-canvas"
+                  class="pointer-events-none relative z-[2] block h-full w-full"
                   aria-label="Primary Flight Display"
                 ></canvas>
               </div>
 
-              <div id="hud-cam-controls" class="hud-cam-controls hidden">
+              <div id="hud-cam-controls" class="hidden flex flex-col gap-1.5">
                 <div
-                  class="seg-group seg-group-full"
+                  class="grid w-full grid-cols-2 gap-0.5 rounded-full border border-border bg-surface-muted p-0.5"
                   role="group"
                   aria-label="Sumber Live Cam"
                 >
@@ -261,11 +273,11 @@
                   </button>
                 </div>
 
-                <div id="hud-local-pane" class="hud-src-pane">
-                  <div class="hud-inline-row">
+                <div id="hud-local-pane" class="flex flex-col gap-1.5">
+                  <div class="flex items-center gap-1.5">
                     <select
                       id="hud-cam-device"
-                      class="hud-select"
+                      class="min-w-0 flex-1 rounded-lg border border-border bg-surface px-2 py-1 font-sans text-[11px] text-hangar hover:border-border-strong"
                       aria-label="Pilih perangkat kamera"
                     ></select>
                     <button
@@ -293,25 +305,25 @@
                   <button
                     type="button"
                     id="btn-hud-local-toggle"
-                    class="btn btn-compact btn-full"
+                    class="btn btn-compact w-full"
                   >
                     Mulai Cam
                   </button>
                 </div>
 
-                <div id="hud-url-pane" class="hud-src-pane hidden">
+                <div id="hud-url-pane" class="hidden flex flex-col gap-1.5">
                   <input
                     id="hud-cam-url"
-                    class="hud-input"
+                    class="min-w-0 flex-1 rounded-lg border border-border bg-surface px-2 py-1 font-mono text-[11px] text-hangar caret-marine hover:border-border-strong"
                     type="text"
                     placeholder="http://localhost:8889/cam/whep"
                     spellcheck="false"
                     autocomplete="off"
                   />
-                  <div class="hud-inline-row">
+                  <div class="flex items-center gap-1.5">
                     <select
                       id="hud-cam-proto"
-                      class="hud-select"
+                      class="min-w-0 flex-1 rounded-lg border border-border bg-surface px-2 py-1 font-sans text-[11px] text-hangar hover:border-border-strong"
                       aria-label="Protokol stream kamera"
                     >
                       <option value="whep">WebRTC (WHEP)</option>
@@ -335,209 +347,320 @@
             </div>
           </section>
 
-          <section class="rail-section">
-            <div class="section-head">
-              <h2 class="section-title">Status Wahana</h2>
-              <span id="hud-armed" class="state-pill pill-muted">DISARMED</span>
-            </div>
-            <div class="kv-row-2">
-              <div class="kv">
-                <span class="kv-label">Flight Mode</span>
-                <strong id="hud-mode" class="kv-val mono">--</strong>
-              </div>
-              <div class="kv">
-                <span class="kv-label">Waypoint</span>
-                <strong id="hud-wp" class="kv-val mono">--</strong>
-              </div>
-              <div class="kv">
-                <span class="kv-label">Throttle</span>
-                <strong id="hud-throttle" class="kv-val mono">0%</strong>
-                <div class="throttle-track" aria-hidden="true">
-                  <div id="hud-throttle-bar" class="throttle-fill"></div>
-                </div>
-              </div>
-              <div class="kv">
-                <span class="kv-label">Servo 8</span>
-                <strong id="hud-servo" class="kv-val mono">--</strong>
-              </div>
-            </div>
-          </section>
-
-          <section class="rail-section">
-            <div class="section-head">
-              <h2 class="section-title">Kinematika Penerbangan</h2>
-            </div>
-            <div class="metrics-grid">
-              <div class="metric-cell">
-                <span class="kv-label">Airspeed</span>
-                <strong id="hud-ias" class="metric-val mono">--</strong>
-              </div>
-              <div class="metric-cell">
-                <span class="kv-label">Groundspeed</span>
-                <strong id="hud-gs" class="metric-val mono">--</strong>
-              </div>
-              <div class="metric-cell">
-                <span class="kv-label">Alt AGL</span>
-                <strong id="hud-alt" class="metric-val mono">--</strong>
-              </div>
-              <div class="metric-cell">
-                <span class="kv-label">Heading</span>
-                <strong id="hud-hdg" class="metric-val mono">--</strong>
-              </div>
-            </div>
-          </section>
-
-          <section class="rail-section">
-            <div class="section-head">
-              <h2 class="section-title">Orientasi &amp; Angin</h2>
-            </div>
-            <div class="compass-row">
-              <svg
-                class="compass-svg"
-                viewBox="0 0 100 100"
-                aria-label="Kompas heading dan arah angin"
+          <section class="px-2.5 py-2.5">
+            <div class="grid grid-cols-3 gap-1.5">
+              <!-- Baris 1: Baterai (V) | Arus (A) | Status GPS -->
+              <div
+                class="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-canvas px-2 py-1.5 text-center"
               >
-                <circle
-                  cx="50"
-                  cy="50"
-                  r="42"
-                  fill="#121418"
-                  stroke="#272b33"
-                  stroke-width="1.5"
-                />
-                <circle
-                  cx="50"
-                  cy="50"
-                  r="30"
-                  fill="none"
-                  stroke="#1f232b"
-                  stroke-width="1"
-                  stroke-dasharray="2 3"
-                />
-                <text x="50" y="15" text-anchor="middle" class="cmp-cardinal">
-                  N
-                </text>
-                <text x="87" y="53" text-anchor="middle" class="cmp-cardinal">
-                  E
-                </text>
-                <text x="50" y="91" text-anchor="middle" class="cmp-cardinal">
-                  S
-                </text>
-                <text x="13" y="53" text-anchor="middle" class="cmp-cardinal">
-                  W
-                </text>
-                <g id="compass-wind" transform="rotate(0 50 50)" opacity="0.9">
-                  <line
-                    x1="50"
-                    y1="14"
-                    x2="50"
-                    y2="32"
-                    stroke="#7dd3fc"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                  />
-                  <polygon points="50,35 46,27 54,27" fill="#7dd3fc" />
-                </g>
-                <g id="compass-uav" transform="rotate(0 50 50)">
-                  <path
-                    d="M50 30 L54 45 L68 52 L68 55 L54 52 L53 64 L59 68 L59 71 L50 68 L41 71 L41 68 L47 64 L46 52 L32 55 L32 52 L46 45 Z"
-                    fill="#eceef2"
-                  />
-                </g>
-              </svg>
-              <div class="compass-readouts">
-                <div class="kv">
-                  <span class="kv-label">Attitude (R / P)</span>
-                  <strong id="hud-att" class="kv-val mono">--</strong>
-                </div>
-                <div class="kv">
-                  <span class="kv-label">Angin (Dari)</span>
-                  <strong id="hud-wind" class="kv-val mono">--</strong>
-                </div>
+                <span
+                  class="w-full truncate font-display text-[10px] font-bold tracking-[0.04em] uppercase text-hangar"
+                  >Baterai</span
+                >
+                <strong
+                  id="tel-batt-v"
+                  class="mono w-full truncate text-[13px] leading-tight font-semibold text-hangar"
+                  >--</strong
+                >
+                <span
+                  id="tel-batt-pct"
+                  class="mono w-full truncate text-[10px] leading-tight text-ink-subtle"
+                  >--%</span
+                >
+              </div>
+              <div
+                class="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-canvas px-2 py-1.5 text-center"
+              >
+                <span
+                  class="w-full truncate font-display text-[10px] font-bold tracking-[0.04em] uppercase text-hangar"
+                  >Arus</span
+                >
+                <strong
+                  id="tel-batt-a"
+                  class="mono w-full truncate text-[13px] leading-tight font-semibold text-hangar"
+                  >--</strong
+                >
+                <span
+                  id="tel-batt-mah"
+                  class="mono w-full truncate text-[10px] leading-tight text-ink-subtle"
+                  >-- mAh</span
+                >
+              </div>
+              <div
+                class="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-canvas px-2 py-1.5 text-center"
+              >
+                <span
+                  class="w-full truncate font-display text-[10px] font-bold tracking-[0.04em] uppercase text-hangar"
+                  >Status GPS</span
+                >
+                <strong
+                  id="tel-gps-fix"
+                  class="mono w-full truncate text-[13px] leading-tight font-semibold text-hangar"
+                  >No GPS</strong
+                >
+                <span
+                  id="tel-gps-sat"
+                  class="mono w-full truncate text-[10px] leading-tight text-ink-subtle"
+                  >0 sat</span
+                >
+              </div>
+
+              <!-- Baris 2: AS | GS | Altitude -->
+              <div
+                class="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-canvas px-2 py-1.5 text-center"
+              >
+                <span
+                  class="w-full truncate font-display text-[10px] font-bold tracking-[0.04em] uppercase text-hangar"
+                  >AS</span
+                >
+                <strong
+                  id="tel-as"
+                  class="mono w-full truncate text-[13px] leading-tight font-semibold text-hangar"
+                  >--</strong
+                >
+              </div>
+              <div
+                class="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-canvas px-2 py-1.5 text-center"
+              >
+                <span
+                  class="w-full truncate font-display text-[10px] font-bold tracking-[0.04em] uppercase text-hangar"
+                  >GS</span
+                >
+                <strong
+                  id="tel-gs"
+                  class="mono w-full truncate text-[13px] leading-tight font-semibold text-hangar"
+                  >--</strong
+                >
+              </div>
+              <div
+                class="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-canvas px-2 py-1.5 text-center"
+              >
+                <span
+                  class="w-full truncate font-display text-[10px] font-bold tracking-[0.04em] uppercase text-hangar"
+                  >Altitude</span
+                >
+                <strong
+                  id="tel-alt"
+                  class="mono w-full truncate text-[13px] leading-tight font-semibold text-hangar"
+                  >--</strong
+                >
+              </div>
+
+              <!-- Baris 3: Roll | Pitch | Yaw -->
+              <div
+                class="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-canvas px-2 py-1.5 text-center"
+              >
+                <span
+                  class="w-full truncate font-display text-[10px] font-bold tracking-[0.04em] uppercase text-hangar"
+                  >Roll</span
+                >
+                <strong
+                  id="tel-roll"
+                  class="mono w-full truncate text-[13px] leading-tight font-semibold text-hangar"
+                  >--</strong
+                >
+              </div>
+              <div
+                class="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-canvas px-2 py-1.5 text-center"
+              >
+                <span
+                  class="w-full truncate font-display text-[10px] font-bold tracking-[0.04em] uppercase text-hangar"
+                  >Pitch</span
+                >
+                <strong
+                  id="tel-pitch"
+                  class="mono w-full truncate text-[13px] leading-tight font-semibold text-hangar"
+                  >--</strong
+                >
+              </div>
+              <div
+                class="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-canvas px-2 py-1.5 text-center"
+              >
+                <span
+                  class="w-full truncate font-display text-[10px] font-bold tracking-[0.04em] uppercase text-hangar"
+                  >Yaw</span
+                >
+                <strong
+                  id="tel-yaw"
+                  class="mono w-full truncate text-[13px] leading-tight font-semibold text-hangar"
+                  >--</strong
+                >
+              </div>
+
+              <!-- Baris 4: Jarak Home | Jarak WP | WP Tujuan -->
+              <div
+                class="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-canvas px-2 py-1.5 text-center"
+              >
+                <span
+                  class="w-full truncate font-display text-[10px] font-bold tracking-[0.04em] uppercase text-hangar"
+                  >Jarak Home</span
+                >
+                <strong
+                  id="tel-dist-home"
+                  class="mono w-full truncate text-[13px] leading-tight font-semibold text-hangar"
+                  >--</strong
+                >
+              </div>
+              <div
+                class="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-canvas px-2 py-1.5 text-center"
+              >
+                <span
+                  class="w-full truncate font-display text-[10px] font-bold tracking-[0.04em] uppercase text-hangar"
+                  >Jarak WP</span
+                >
+                <strong
+                  id="tel-dist-wp"
+                  class="mono w-full truncate text-[13px] leading-tight font-semibold text-hangar"
+                  >--</strong
+                >
+              </div>
+              <div
+                class="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-canvas px-2 py-1.5 text-center"
+              >
+                <span
+                  class="w-full truncate font-display text-[10px] font-bold tracking-[0.04em] uppercase text-hangar"
+                  >WP Tujuan</span
+                >
+                <strong
+                  id="tel-wp-target"
+                  class="mono w-full truncate text-[13px] leading-tight font-semibold text-hangar"
+                  >--</strong
+                >
+              </div>
+
+              <!-- Baris 5: Dist Traveled | Time in Air | Sinyal -->
+              <div
+                class="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-canvas px-2 py-1.5 text-center"
+              >
+                <span
+                  class="w-full truncate font-display text-[10px] font-bold tracking-[0.04em] uppercase text-hangar"
+                  >Dist Traveled</span
+                >
+                <strong
+                  id="tel-dist-traveled"
+                  class="mono w-full truncate text-[13px] leading-tight font-semibold text-hangar"
+                  >--</strong
+                >
+              </div>
+              <div
+                class="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-canvas px-2 py-1.5 text-center"
+              >
+                <span
+                  class="w-full truncate font-display text-[10px] font-bold tracking-[0.04em] uppercase text-hangar"
+                  >Time in Air</span
+                >
+                <strong
+                  id="tel-time-air"
+                  class="mono w-full truncate text-[13px] leading-tight font-semibold text-hangar"
+                  >00:00</strong
+                >
+              </div>
+              <div
+                class="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-canvas px-2 py-1.5 text-center"
+              >
+                <span
+                  class="w-full truncate font-display text-[10px] font-bold tracking-[0.04em] uppercase text-hangar"
+                  >Sinyal</span
+                >
+                <strong
+                  id="tel-signal"
+                  class="mono w-full truncate text-[13px] leading-tight font-semibold text-hangar"
+                  >--</strong
+                >
+                <span
+                  id="tel-signal-src"
+                  class="w-full truncate text-[10px] leading-tight text-ink-subtle"
+                  >No RSSI</span
+                >
               </div>
             </div>
           </section>
 
-          <section class="rail-section">
-            <div class="section-head">
-              <h2 class="section-title">Panduan Dropping</h2>
-              <span id="hud-drop-stat" class="state-pill pill-muted"
-                >STANDBY</span
+          <section class="border-t-2 border-border-strong px-2.5 py-3">
+            <h2
+              class="m-0 mb-2 text-center font-display text-[11px] font-bold tracking-[0.08em] uppercase text-hangar"
+            >
+              Dropping
+            </h2>
+
+            <div class="grid grid-cols-2 gap-1.5">
+              <div
+                class="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-canvas px-2 py-1.5 text-center"
               >
+                <span
+                  class="w-full truncate font-display text-[10px] font-bold tracking-[0.04em] uppercase text-hangar"
+                  >Jarak Rilis</span
+                >
+                <strong
+                  id="hud-dist-rel"
+                  class="mono w-full truncate text-[13px] leading-tight font-semibold text-hangar"
+                  >--</strong
+                >
+              </div>
+              <div
+                class="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-canvas px-2 py-1.5 text-center"
+              >
+                <span
+                  class="w-full truncate font-display text-[10px] font-bold tracking-[0.04em] uppercase text-hangar"
+                  >Time-to-Go</span
+                >
+                <strong
+                  id="hud-tgo"
+                  class="mono w-full truncate text-[13px] leading-tight font-semibold text-hangar"
+                  >--</strong
+                >
+              </div>
+              <div
+                class="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-canvas px-2 py-1.5 text-center"
+              >
+                <span
+                  class="w-full truncate font-display text-[10px] font-bold tracking-[0.04em] uppercase text-hangar"
+                  >Cross-Track</span
+                >
+                <strong
+                  id="hud-xtk"
+                  class="mono w-full truncate text-[13px] leading-tight font-semibold text-hangar"
+                  >--</strong
+                >
+              </div>
+              <div
+                class="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-canvas px-2 py-1.5 text-center"
+              >
+                <span
+                  class="w-full truncate font-display text-[10px] font-bold tracking-[0.04em] uppercase text-hangar"
+                  >Prediksi Miss</span
+                >
+                <strong
+                  id="hud-pred-miss"
+                  class="mono w-full truncate text-[13px] leading-tight font-semibold text-hangar"
+                  >--</strong
+                >
+              </div>
             </div>
-            <div class="metrics-grid">
-              <div class="metric-cell">
-                <span class="kv-label">Jarak Rilis</span>
-                <strong id="hud-dist-rel" class="metric-val mono">--</strong>
-              </div>
-              <div class="metric-cell">
-                <span class="kv-label">Time-to-Go</span>
-                <strong id="hud-tgo" class="metric-val mono">--</strong>
-              </div>
-              <div class="metric-cell">
-                <span class="kv-label">Cross-Track</span>
-                <strong id="hud-xtk" class="metric-val mono">--</strong>
-              </div>
-              <div class="metric-cell">
-                <span class="kv-label">Prediksi Miss</span>
-                <strong id="hud-pred-miss" class="metric-val mono">--</strong>
-              </div>
-            </div>
-            <div class="impact-summary">
-              <span class="kv-label">Sim Impact Miss</span>
-              <strong id="hud-sim-miss" class="kv-val mono val-amber"
+
+            <div
+              class="mt-1.5 flex flex-col items-center gap-0.5 rounded-xl border border-warn-border bg-warn-bg px-2.5 py-1.5 text-center"
+            >
+              <span
+                class="w-full truncate font-display text-[10px] font-bold tracking-[0.04em] uppercase text-warn"
+                >Sim Impact Miss</span
+              >
+              <strong
+                id="hud-sim-miss"
+                class="mono w-full truncate text-[12px] leading-tight font-semibold text-warn"
                 >--</strong
               >
             </div>
-          </section>
-        </aside>
 
-        <section class="viewport-pane" aria-label="Visualisasi 3D Penerbangan">
-          <div id="viewport"></div>
-          <div
-            id="hud-float-host"
-            class="hud-float-host hidden"
-            aria-label="HUD Diperbesar"
-          ></div>
-          <div class="viewport-legend" aria-label="Legenda penanda 3D">
-            <span class="leg-item"
-              ><i class="swatch" style="background: #2f81f7"></i>Jejak UAV</span
+            <form
+              id="target-form"
+              class="mt-3 flex flex-col gap-2 border-t border-border pt-2.5"
             >
-            <span class="leg-item"
-              ><i class="swatch" style="background: #38bdf8"></i>Vektor Angin /
-              Hidung</span
-            >
-            <span class="leg-item"
-              ><i class="swatch" style="background: #eceef2"></i>Titik
-              Lepas</span
-            >
-            <span class="leg-item"
-              ><i class="swatch" style="background: #d29922"></i>Prediksi /
-              Impact</span
-            >
-            <span class="leg-item"
-              ><i class="swatch" style="background: #e5534b"></i>Target
-              Drop</span
-            >
-          </div>
-          <div id="map-attrib" class="viewport-attrib">
-            © Esri World Imagery
-          </div>
-        </section>
-
-        <aside
-          class="rail rail-right"
-          id="rail-right"
-          aria-label="Panel Target Drop dan Log GCS"
-        >
-          <section class="rail-section">
-            <div class="section-head">
-              <h2 class="section-title">Target Drop</h2>
-            </div>
-            <form id="target-form" class="target-form">
-              <div class="form-grid-2">
-                <label class="field">
-                  <span>Latitude (deg)</span>
+              <div class="grid grid-cols-2 gap-2">
+                <label class="flex flex-col gap-1">
+                  <span class="text-[11px] font-medium text-ink-muted"
+                    >Latitude (deg)</span
+                  >
                   <input
                     id="tgt-lat"
                     type="text"
@@ -546,10 +669,13 @@
                     required
                     spellcheck="false"
                     autocomplete="off"
+                    class="w-full rounded-lg border border-border bg-surface px-2 py-1.5 font-mono text-[12px] text-hangar tabular-nums caret-marine hover:border-border-strong"
                   />
                 </label>
-                <label class="field">
-                  <span>Longitude (deg)</span>
+                <label class="flex flex-col gap-1">
+                  <span class="text-[11px] font-medium text-ink-muted"
+                    >Longitude (deg)</span
+                  >
                   <input
                     id="tgt-lon"
                     type="text"
@@ -558,17 +684,26 @@
                     required
                     spellcheck="false"
                     autocomplete="off"
+                    class="w-full rounded-lg border border-border bg-surface px-2 py-1.5 font-mono text-[12px] text-hangar tabular-nums caret-marine hover:border-border-strong"
                   />
                 </label>
               </div>
-              <label class="field">
-                <span>Elevasi Tanah Rel. Home (m)</span>
-                <input id="tgt-alt" type="number" step="0.1" value="0.0" />
+              <label class="flex flex-col gap-1">
+                <span class="text-[11px] font-medium text-ink-muted"
+                  >Elevasi Tanah Rel. Home (m)</span
+                >
+                <input
+                  id="tgt-alt"
+                  type="number"
+                  step="0.1"
+                  value="0.0"
+                  class="w-full rounded-lg border border-border bg-surface px-2 py-1.5 font-mono text-[12px] text-hangar tabular-nums caret-marine hover:border-border-strong"
+                />
               </label>
               <button
                 type="submit"
                 id="btn-set-target"
-                class="btn btn-primary btn-full"
+                class="btn btn-primary w-full"
               >
                 <svg
                   width="14"
@@ -588,7 +723,7 @@
                 </svg>
                 <span>Set Target Drop</span>
               </button>
-              <div class="btn-grid-2">
+              <div class="grid grid-cols-2 gap-1.5">
                 <button type="button" id="btn-sync-wp" class="btn">
                   <svg
                     width="13"
@@ -629,26 +764,120 @@
               </div>
             </form>
           </section>
+        </aside>
 
-          <section class="rail-section console-section">
-            <div class="section-head">
-              <h2 class="section-title">Console GCS (STATUSTEXT)</h2>
+        <div
+          id="left-rail-resizer"
+          class="rail-resizer"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Ubah lebar panel kiri"
+          title="Geser untuk mengubah lebar panel kiri (klik ganda untuk reset)"
+        ></div>
+
+        <section
+          class="relative min-h-0 min-w-0 bg-canvas"
+          aria-label="Visualisasi 3D Penerbangan"
+        >
+          <div id="viewport" class="h-full w-full"></div>
+          <div
+            id="hud-float-host"
+            class="hud-float-host hidden"
+            aria-label="HUD Diperbesar"
+          ></div>
+          <div
+            id="messages-popup"
+            class="messages-popup hidden"
+            role="dialog"
+            aria-label="Messages GCS"
+          >
+            <div
+              class="flex items-center justify-between gap-2 border-b border-border bg-canvas px-3 py-2"
+            >
+              <h2
+                class="m-0 font-display text-[11px] font-bold tracking-[0.06em] uppercase text-hangar"
+              >
+                Messages (STATUSTEXT)
+              </h2>
               <button
                 type="button"
-                id="btn-clear-log"
-                class="btn btn-text"
-                title="Bersihkan log"
+                id="btn-close-messages"
+                class="btn btn-icon btn-icon-sm"
+                aria-label="Tutup pop-up Messages"
+                title="Tutup (Esc)"
               >
-                Bersihkan
+                <svg
+                  width="13"
+                  height="13"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <line x1="18" y1="6" x2="6" y2="18" />
+                  <line x1="6" y1="6" x2="18" y2="18" />
+                </svg>
               </button>
             </div>
-            <div id="status-log" class="log-list">
+            <div
+              id="status-log"
+              class="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-3 py-2.5 font-mono text-[11px] tabular-nums"
+            >
               <div class="log-empty">
                 Menunggu pesan STATUSTEXT dari autopilot...
               </div>
             </div>
-          </section>
-        </aside>
+          </div>
+          <div
+            class="pointer-events-none absolute bottom-3 left-3 inline-flex flex-wrap items-center gap-3 rounded-full border border-border bg-surface px-3 py-1.5 text-[11px] font-medium text-ink-muted shadow-sm"
+            aria-label="Legenda penanda 3D"
+          >
+            <span class="inline-flex items-center gap-1.5 whitespace-nowrap"
+              ><i
+                class="inline-block h-2 w-2 rounded-full"
+                style="background: #2f81f7"
+              ></i
+              >Jejak UAV</span
+            >
+            <span class="inline-flex items-center gap-1.5 whitespace-nowrap"
+              ><i
+                class="inline-block h-2 w-2 rounded-full"
+                style="background: #38bdf8"
+              ></i
+              >Vektor Angin / Hidung</span
+            >
+            <span class="inline-flex items-center gap-1.5 whitespace-nowrap"
+              ><i
+                class="inline-block h-2 w-2 rounded-full ring-1 ring-border-strong"
+                style="background: #eceef2"
+              ></i
+              >Titik Lepas</span
+            >
+            <span class="inline-flex items-center gap-1.5 whitespace-nowrap"
+              ><i
+                class="inline-block h-2 w-2 rounded-full"
+                style="background: #d29922"
+              ></i
+              >Prediksi / Impact</span
+            >
+            <span class="inline-flex items-center gap-1.5 whitespace-nowrap"
+              ><i
+                class="inline-block h-2 w-2 rounded-full"
+                style="background: #e5534b"
+              ></i
+              >Target Drop</span
+            >
+          </div>
+          <div
+            id="map-attrib"
+            class="pointer-events-none absolute right-3 bottom-3 rounded-full border border-border bg-surface px-2.5 py-1 text-[10px] text-ink-subtle shadow-sm"
+          >
+            © Esri World Imagery
+          </div>
+        </section>
       </main>
     </div>
     <script type="module" src="/src/main.js"></script>

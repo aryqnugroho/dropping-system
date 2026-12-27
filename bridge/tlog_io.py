@@ -58,6 +58,17 @@ def make_empty_state() -> Dict[str, Any]:
         "wind_from_deg": 0.0,
         "wind_speed": 0.0,
         "servo8_pwm": 1100,
+        "battery_v": None,
+        "battery_a": None,
+        "battery_pct": -1,
+        "battery_mah": None,
+        "gps_fix": 0,
+        "gps_sats": 0,
+        "gps_hdop": None,
+        "wp_dist_m": None,
+        "radio_rssi": None,
+        "rc_rssi": None,
+        "link_drop_pct": None,
         "mode_id": -1,
         "mode": "UNKNOWN",
         "armed": False,
@@ -136,6 +147,52 @@ def apply_mavlink_message(
         state["wind_e"] = -wspd * math.sin(rad)
     elif mtype == "SERVO_OUTPUT_RAW":
         state["servo8_pwm"] = int(msg.servo8_raw)
+    elif mtype == "SYS_STATUS":
+        vb = int(getattr(msg, "voltage_battery", 65535))
+        if 0 < vb < 65535:
+            state["battery_v"] = round(vb / 1000.0, 2)
+        cb = int(getattr(msg, "current_battery", -1))
+        if cb >= 0:
+            state["battery_a"] = round(cb / 100.0, 2)
+        rem = int(getattr(msg, "battery_remaining", -1))
+        if 0 <= rem <= 100:
+            state["battery_pct"] = rem
+        dr = int(getattr(msg, "drop_rate_comm", 0) or 0)
+        state["link_drop_pct"] = round(max(0.0, min(100.0, dr / 100.0)), 1)
+    elif mtype == "BATTERY_STATUS":
+        consumed = int(getattr(msg, "current_consumed", -1))
+        if consumed >= 0:
+            state["battery_mah"] = consumed
+        if state["battery_a"] is None:
+            cb = int(getattr(msg, "current_battery", -1))
+            if cb >= 0:
+                state["battery_a"] = round(cb / 100.0, 2)
+        if state["battery_pct"] < 0:
+            rem = int(getattr(msg, "battery_remaining", -1))
+            if 0 <= rem <= 100:
+                state["battery_pct"] = rem
+        if state["battery_v"] is None:
+            volts = getattr(msg, "voltages", None) or []
+            valid_cells = [int(v) for v in volts if 0 < int(v) < 65535]
+            if valid_cells:
+                state["battery_v"] = round(sum(valid_cells) / 1000.0, 2)
+    elif mtype == "GPS_RAW_INT":
+        state["gps_fix"] = int(getattr(msg, "fix_type", 0) or 0)
+        sats = int(getattr(msg, "satellites_visible", 255))
+        state["gps_sats"] = sats if 0 <= sats < 255 else 0
+        eph = int(getattr(msg, "eph", 65535))
+        if 0 < eph < 65535:
+            state["gps_hdop"] = round(eph / 100.0, 2)
+    elif mtype == "NAV_CONTROLLER_OUTPUT":
+        state["wp_dist_m"] = float(getattr(msg, "wp_dist", 0.0) or 0.0)
+    elif mtype == "RADIO_STATUS":
+        rssi = int(getattr(msg, "rssi", 255))
+        if 0 <= rssi < 255:
+            state["radio_rssi"] = rssi
+    elif mtype == "RC_CHANNELS":
+        rssi = int(getattr(msg, "rssi", 255))
+        if 0 <= rssi < 255:
+            state["rc_rssi"] = rssi
     elif mtype == "MISSION_CURRENT":
         state["wp_seq"] = int(msg.seq)
     elif mtype == "NAMED_VALUE_FLOAT":

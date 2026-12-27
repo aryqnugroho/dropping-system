@@ -12,15 +12,15 @@
     "semantic_hash": ""
   },
   "bridge/server.py": {
-    "mtime": 1798038528.2767842,
-    "seen": 1798038616.1623266,
-    "ast_hash": "bf1e7dc601db3b1019cc945af97fb81c",
+    "mtime": 1798363853.8268433,
+    "seen": 1798363872.4538677,
+    "ast_hash": "62c5d272e50d66c01b485210a7b51cf9",
     "semantic_hash": ""
   },
   "bridge/tlog_io.py": {
-    "mtime": 1798038345.555379,
-    "seen": 1798038616.1623423,
-    "ast_hash": "7fe73feedeac6861c5112a3e42d1b910",
+    "mtime": 1798363853.7490358,
+    "seen": 1798363872.453879,
+    "ast_hash": "aca697461180912532b8873dc7100e7a",
     "semantic_hash": ""
   },
   "lua/drop_calc.lua": {
@@ -30,9 +30,9 @@
     "semantic_hash": ""
   },
   "lua/modules/drop_config.lua": {
-    "mtime": 1798038598.8958821,
-    "seen": 1798038616.1623547,
-    "ast_hash": "4df83a63ceb42dc1478eb9fe44190134",
+    "mtime": 1798038984.5850174,
+    "seen": 1798359998.300611,
+    "ast_hash": "202ae69446c782420fd97464eef10b13",
     "semantic_hash": ""
   },
   "model/__init__.py": {
@@ -78,9 +78,9 @@
     "semantic_hash": ""
   },
   "tests/test_viewer_math.mjs": {
-    "mtime": 1798038345.6050446,
-    "seen": 1798038616.162409,
-    "ast_hash": "a4350e1b4e3a66597e2f7a6797a19abf",
+    "mtime": 1798038785.6561189,
+    "seen": 1798359998.3006368,
+    "ast_hash": "2c8eef0889a285ce418732813e7eb36a",
     "semantic_hash": ""
   },
   "tests/verify_stage1_sitl.py": {
@@ -96,51 +96,51 @@
     "semantic_hash": ""
   },
   "tests/verify_stage3_e2e.py": {
-    "mtime": 1798038528.4301765,
-    "seen": 1798038616.1624246,
-    "ast_hash": "80127e9e5a0e0cf0ea44b33c6665974a",
+    "mtime": 1798363854.2312088,
+    "seen": 1798363872.453931,
+    "ast_hash": "322ad5360f4edc587f6ce154cc2d29e0",
     "semantic_hash": ""
   },
   "viewer/package.json": {
-    "mtime": 1797251807.2616825,
-    "seen": 1797404778.3649127,
-    "ast_hash": "37dda75b129d93476282a2b6e3b2e7bc",
+    "mtime": 1798359973.2252798,
+    "seen": 1798359998.300648,
+    "ast_hash": "f4a29c7532169dbdaefb8e6beccbb374",
     "semantic_hash": ""
   },
   "viewer/public/viewer_config.json": {
-    "mtime": 1798038345.6147132,
-    "seen": 1798038616.162435,
+    "mtime": 1798038786.0631416,
+    "seen": 1798359998.3006508,
     "ast_hash": "752a6e1ea3487a5bf9a8053cff40530c",
     "semantic_hash": ""
   },
   "viewer/src/coords.js": {
-    "mtime": 1798038345.6190076,
-    "seen": 1798038616.1624444,
+    "mtime": 1798038786.331175,
+    "seen": 1798359998.3006566,
     "ast_hash": "5622f436230bc151657a67317ace647d",
     "semantic_hash": ""
   },
   "viewer/src/main.js": {
-    "mtime": 1798038345.6237137,
-    "seen": 1798038616.1624558,
-    "ast_hash": "35c037c1d4af2fda2d51887985989d7f",
+    "mtime": 1798364538.4413192,
+    "seen": 1798364569.7314725,
+    "ast_hash": "e1b702522c17b5aef04cd782a02ad741",
     "semantic_hash": ""
   },
   "viewer/src/physics.js": {
-    "mtime": 1798038345.6273,
-    "seen": 1798038616.162471,
+    "mtime": 1798038786.5132945,
+    "seen": 1798359998.3006716,
     "ast_hash": "0d0d661fa1b71036d993fcca28fd3e24",
     "semantic_hash": ""
   },
   "viewer/src/scene.js": {
-    "mtime": 1798038599.5140798,
-    "seen": 1798038616.1624765,
-    "ast_hash": "993957323bf443d02a4088906abeb8c0",
+    "mtime": 1798360136.5607622,
+    "seen": 1798363872.4539702,
+    "ast_hash": "fc7c49c4be7c8ced96586f786b089a0d",
     "semantic_hash": ""
   },
   "viewer/vite.config.js": {
-    "mtime": 1797251807.270543,
-    "seen": 1797404778.364977,
-    "ast_hash": "f0204f8f4dda135e778bba650ac19035",
+    "mtime": 1798359844.531733,
+    "seen": 1798359998.3006794,
+    "ast_hash": "a352de05b18237635bcd68e28f4c86ae",
     "semantic_hash": ""
   },
   "README.md": {
@@ -156,9 +156,9 @@
     "semantic_hash": ""
   },
   "viewer/index.html": {
-    "mtime": 1798038552.133017,
-    "seen": 1798038616.1625178,
-    "ast_hash": "265d5cddd1201f6c4f1b152f868be1c5",
+    "mtime": 1798364537.636751,
+    "seen": 1798364569.7315428,
+    "ast_hash": "9a1fcddd965b897ce75ac952fb43bbb5",
     "semantic_hash": ""
   },
   "assets/logo-espyro-putih.png": {
@@ -198,9 +198,9 @@
     "semantic_hash": ""
   },
   "viewer/style.css": {
-    "mtime": 1798038345.6330576,
-    "seen": 1798038616.1624813,
-    "ast_hash": "05d75acc3c03844cd3edbbaea76281d6",
+    "mtime": 1798364537.7914286,
+    "seen": 1798364569.7315016,
+    "ast_hash": "ef4482dc0038abaf6782169ca8ad169f",
     "semantic_hash": ""
   },
   "AGENTS.md": {
@@ -216,21 +216,33 @@
     "semantic_hash": ""
   },
   "DESIGN.md": {
-    "mtime": 1797251807.208443,
-    "seen": 1797404778.3649948,
-    "ast_hash": "7d7b890be1d144cd1e6c604440ecc123",
+    "mtime": 1798359974.8713715,
+    "seen": 1798359998.3006878,
+    "ast_hash": "dc56864bddb7df33a73f35bd0d19bc16",
     "semantic_hash": ""
   },
   "viewer/src/hud.js": {
-    "mtime": 1798038551.7447097,
-    "seen": 1798038616.1624494,
-    "ast_hash": "b9a03f121d17737de54bd18cb940edd4",
+    "mtime": 1798362728.63841,
+    "seen": 1798363872.4539506,
+    "ast_hash": "9e9efc25b4089a144745b4390880711a",
+    "semantic_hash": ""
+  },
+  "viewer/public/logo-espyro-navy.svg": {
+    "mtime": 1798359848.4056869,
+    "seen": 1798359998.3007061,
+    "ast_hash": "004ff7b3721be2ba90f993a328d3d500",
+    "semantic_hash": ""
+  },
+  "assets/logo-espyro.png": {
+    "mtime": 1798361601.683267,
+    "seen": 1798363872.4540133,
+    "ast_hash": "335c18919ba6de342cadbf505b2d78a5",
     "semantic_hash": ""
   },
   "viewer/package-lock.json": {
-    "mtime": 1797251807.2616825,
-    "seen": 1797404778.3650334,
-    "ast_hash": "4f30dec5d58e437db9905966d3709692",
+    "mtime": 1798359973.277889,
+    "seen": 1798359998.300709,
+    "ast_hash": "98250ab828ccbb59f9641a1a0be8054a",
     "semantic_hash": ""
   }
 }

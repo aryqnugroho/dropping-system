@@ -148,8 +148,10 @@ async function boot() {
   });
 
   const p = config.payload;
-  hud.payloadSpec.textContent =
-    `${p.mass_kg.toFixed(2)} kg | ${(p.length_m * 100).toFixed(1)}×${(p.width_m * 100).toFixed(1)}×${(p.height_m * 100).toFixed(1)} cm | Cd=${p.cd}`;
+  if (hud.payloadSpec) {
+    hud.payloadSpec.textContent =
+      `${p.mass_kg.toFixed(2)} kg | ${(p.length_m * 100).toFixed(1)}×${(p.width_m * 100).toFixed(1)}×${(p.height_m * 100).toFixed(1)} cm | Cd=${p.cd}`;
+  }
 
   scene3d.setOnPerfStats(({ fps }) => {
     setText(elFpsBadge, `${fps} fps`);

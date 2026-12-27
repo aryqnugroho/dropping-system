@@ -10,6 +10,7 @@ import json
 import math
 from pathlib import Path
 import sys
+import tempfile
 import threading
 import time
 from typing import Any, Dict, List, Optional, Set, Tuple
@@ -699,17 +700,42 @@ async def cors_middleware(request: web.Request, handler: Any) -> web.StreamRespo
         resp = await handler(request)
     resp.headers["Access-Control-Allow-Origin"] = "*"
     resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
-    resp.headers["Access-Control-Allow-Headers"] = "Content-Type"
+    resp.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Filename"
     return resp
 
 
 RUNTIME_KEY = web.AppKey("runtime", BridgeRuntime)
 BROADCASTER_KEY = web.AppKey("broadcaster", asyncio.Task)
+TLOG_CACHE_KEY = web.AppKey("tlog_cache", dict)
+
+
+def _timeline_sample_hz(size_bytes: int) -> float:
+    if size_bytes > 10 * 1024 * 1024:
+        return 10.0
+    if size_bytes > 2 * 1024 * 1024:
+        return 15.0
+    return 20.0
+
+
+def _timeline_json(tl: TlogTimeline, display_name: Optional[str] = None) -> Dict[str, Any]:
+    return {
+        "ok": True,
+        "current_tlog": display_name or tl.path.name,
+        "duration_s": tl.duration_s,
+        "home": tl.home,
+        "release_times_s": tl.release_times_s,
+        "release_events": tl.release_events,
+        "frames": tl.frames,
+    }
 
 
 def build_app(runtime: BridgeRuntime) -> web.Application:
-    app = web.Application(middlewares=[cors_middleware])
+    app = web.Application(
+        middlewares=[cors_middleware],
+        client_max_size=64 * 1024 * 1024,
+    )
     app[RUNTIME_KEY] = runtime
+    app[TLOG_CACHE_KEY] = {}
 
     async def handle_ws(request: web.Request) -> web.WebSocketResponse:
         ws = web.WebSocketResponse()
@@ -781,30 +807,105 @@ def build_app(runtime: BridgeRuntime) -> web.Application:
         return web.json_response({"ok": True})
 
     async def handle_replay_timeline(request: web.Request) -> web.Response:
-        tl = runtime.timeline
+        file_name = request.query.get("file", "").strip()
+        if not file_name:
+            tl = runtime.timeline
+            if tl is None:
+                return web.json_response(
+                    {
+                        "ok": True,
+                        "current_tlog": None,
+                        "duration_s": 0.0,
+                        "home": None,
+                        "release_times_s": [],
+                        "release_events": [],
+                        "frames": [],
+                    }
+                )
+            return web.json_response(_timeline_json(tl))
+
+        if (
+            Path(file_name).name != file_name
+            or ".." in file_name
+            or "/" in file_name
+            or "\\" in file_name
+            or not file_name.lower().endswith(".tlog")
+        ):
+            return web.json_response({"ok": False, "error": "Nama file .tlog tidak valid."}, status=400)
+
+        target_path = (TLOG_DIR / file_name).resolve()
+        try:
+            target_path.relative_to(TLOG_DIR.resolve())
+        except ValueError:
+            return web.json_response({"ok": False, "error": "Akses file ditolak."}, status=400)
+
+        if not target_path.exists() or not target_path.is_file():
+            return web.json_response({"ok": False, "error": f"File tidak ditemukan: {file_name}"}, status=404)
+
+        stat = target_path.stat()
+        if stat.st_size == 0:
+            return web.json_response({"ok": False, "error": "File .tlog kosong."}, status=400)
+
+        cache: Dict[Tuple[str, int, int], TlogTimeline] = app[TLOG_CACHE_KEY]
+        cache_key = (file_name, stat.st_mtime_ns, stat.st_size)
+        tl = cache.get(cache_key)
         if tl is None:
-            return web.json_response(
-                {
-                    "ok": True,
-                    "current_tlog": None,
-                    "duration_s": 0.0,
-                    "home": None,
-                    "release_times_s": [],
-                    "release_events": [],
-                    "frames": [],
-                }
-            )
-        return web.json_response(
-            {
-                "ok": True,
-                "current_tlog": tl.path.name,
-                "duration_s": tl.duration_s,
-                "home": tl.home,
-                "release_times_s": tl.release_times_s,
-                "release_events": tl.release_events,
-                "frames": tl.frames,
-            }
-        )
+            sample_hz = _timeline_sample_hz(stat.st_size)
+            try:
+                tl = await asyncio.to_thread(load_tlog_timeline, target_path, sample_hz)
+            except Exception as exc:
+                return web.json_response({"ok": False, "error": f"Gagal memparsing .tlog: {exc}"}, status=400)
+            cache[cache_key] = tl
+            while len(cache) > 3:
+                oldest = next(iter(cache))
+                del cache[oldest]
+
+        return web.json_response(_timeline_json(tl, display_name=file_name))
+
+    async def handle_upload_tlog(request: web.Request) -> web.Response:
+        filename = "upload.tlog"
+        data = b""
+        content_type = request.content_type or ""
+        if content_type.startswith("multipart/"):
+            reader = await request.multipart()
+            found = False
+            while True:
+                part = await reader.next()
+                if part is None:
+                    break
+                if part.name == "file":
+                    filename = Path(part.filename or "upload.tlog").name
+                    data = await part.read(decode=False)
+                    found = True
+                    break
+            if not found:
+                return web.json_response({"ok": False, "error": "Field 'file' tidak ditemukan."}, status=400)
+        else:
+            raw_name = request.headers.get("X-Filename", "upload.tlog")
+            filename = Path(raw_name).name or "upload.tlog"
+            data = await request.read()
+
+        if not filename.lower().endswith(".tlog"):
+            return web.json_response({"ok": False, "error": "Hanya file berekstensi .tlog yang didukung."}, status=400)
+        if not data:
+            return web.json_response({"ok": False, "error": "File .tlog kosong."}, status=400)
+
+        tmp_path: Optional[Path] = None
+        try:
+            with tempfile.NamedTemporaryFile(suffix=".tlog", delete=False) as tf:
+                tf.write(data)
+                tmp_path = Path(tf.name)
+            sample_hz = _timeline_sample_hz(len(data))
+            tl = await asyncio.to_thread(load_tlog_timeline, tmp_path, sample_hz)
+            return web.json_response(_timeline_json(tl, display_name=filename))
+        except Exception as exc:
+            return web.json_response({"ok": False, "error": f"Gagal memparsing upload .tlog: {exc}"}, status=400)
+        finally:
+            if tmp_path is not None:
+                try:
+                    tmp_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
     async def broadcaster_task(app_ref: web.Application) -> None:
         last_t = time.monotonic()
@@ -837,6 +938,7 @@ def build_app(runtime: BridgeRuntime) -> web.Application:
     app.router.add_get("/api/tlogs", handle_tlogs)
     app.router.add_get("/api/mission", handle_mission)
     app.router.add_get("/api/replay_timeline", handle_replay_timeline)
+    app.router.add_post("/api/upload_tlog", handle_upload_tlog)
     setup_tile_proxy(app)
     app.router.add_post("/api/target", handle_set_target)
     app.router.add_post("/api/reset_drop", handle_reset_drop)

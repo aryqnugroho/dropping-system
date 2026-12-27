@@ -369,3 +369,44 @@ def test_extended_telemetry_mavlink_parsing() -> None:
 
     apply_mavlink_message(empty, DummyInvalidRadio())
     assert empty["radio_rssi"] is None
+
+
+def test_replay_timeline_security_and_upload_validation() -> None:
+    """Pastikan ?file= menolak path traversal dan /api/upload_tlog menolak payload kosong/bukan .tlog."""
+
+    async def _run() -> None:
+        runtime = BridgeRuntime(
+            mode="live",
+            mavlink_addr="udpin:127.0.0.1:14551",
+            tlog_path=None,
+            mission_path=REPO_ROOT / "sitl" / "mission_drop.waypoints",
+            record_live=False,
+        )
+        app = build_app(runtime)
+        server = TestServer(app)
+        client = TestClient(server)
+        await client.start_server()
+        try:
+            r_trav = await client.get("/api/replay_timeline?file=../bad.tlog")
+            assert r_trav.status == 400
+
+            r_ext = await client.get("/api/replay_timeline?file=notes.txt")
+            assert r_ext.status == 400
+
+            r_empty = await client.post(
+                "/api/upload_tlog",
+                data=b"",
+                headers={"X-Filename": "empty.tlog"},
+            )
+            assert r_empty.status == 400
+
+            r_bad_ext = await client.post(
+                "/api/upload_tlog",
+                data=b"abc",
+                headers={"X-Filename": "bad.txt"},
+            )
+            assert r_bad_ext.status == 400
+        finally:
+            await client.close()
+
+    asyncio.run(_run())

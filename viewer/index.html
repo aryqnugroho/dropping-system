@@ -31,12 +31,12 @@
                 ESPYRO Ground Viewer
               </h1>
             </div>
-            <div
+            <!-- <div
               class="max-w-[200px] overflow-hidden text-[11px] text-ellipsis whitespace-nowrap text-ink-muted tabular-nums"
               id="payload-spec"
             >
               0.50 kg | 14.5×7.0×6.5 cm | Cd=1.05
-            </div>
+            </div> -->
           </div>
         </div>
 
@@ -157,6 +157,34 @@
               >
             </button>
           </div>
+
+          <span class="mx-0.5 h-5 w-px bg-border" aria-hidden="true"></span>
+          <a
+            href="/logs.html"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="btn btn-compact text-ink-muted no-underline"
+            title="Buka Log Viewer di tab baru (aman, tidak memutus Live Monitor)"
+          >
+            <span>Log Viewer</span>
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path
+                d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"
+              />
+              <polyline points="15 3 21 3 21 9" />
+              <line x1="10" y1="14" x2="21" y2="3" />
+            </svg>
+          </a>
         </div>
       </header>
 
@@ -837,8 +865,8 @@
           >
             <span class="inline-flex items-center gap-1.5 whitespace-nowrap"
               ><i
-                class="inline-block h-2 w-2 rounded-full"
-                style="background: #2f81f7"
+                class="inline-block h-2 w-2 rounded-full ring-1 ring-hangar/25"
+                style="background: #00e5ff"
               ></i
               >Jejak UAV</span
             >

@@ -559,6 +559,42 @@
     box-shadow: 0 14px 32px -8px rgba(10, 30, 51, 0.24);
   }
 
+  /* ---------- Log Scrubber Range Input ---------- */
+  .log-scrubber {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 6px;
+    border-radius: 9999px;
+    background-color: var(--color-surface-muted);
+    border: 1px solid var(--color-border);
+    cursor: pointer;
+  }
+
+  .log-scrubber:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .log-scrubber::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 9999px;
+    background-color: var(--color-hangar);
+    border: 2px solid #ffffff;
+    box-shadow: 0 1px 4px rgba(10, 30, 51, 0.3);
+  }
+
+  .log-scrubber::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    border-radius: 9999px;
+    background-color: var(--color-hangar);
+    border: 2px solid #ffffff;
+    box-shadow: 0 1px 4px rgba(10, 30, 51, 0.3);
+  }
+
   /* ---------- Responsive Narrow Viewports ---------- */
   @media (max-width: 1120px) {
     .hud-float-host {

@@ -1,5 +1,8 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { Line2 } from "three/examples/jsm/lines/Line2.js";
+import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
+import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import {
   degE7ToNED,
@@ -10,6 +13,26 @@ import {
 import { MapTileManager, clearThreeGroup } from "./mapTiles.js";
 import { MotionEngine } from "./motionEngine.js";
 import { isDropReleased, sampleDropTrajectory, simulateDropTrajectory } from "./physics.js";
+
+export const FLIGHT_MODE_COLORS = {
+  AUTO: "#facc15",
+  FBWA: "#fb923c",
+  FBWB: "#fb923c",
+  MANUAL: "#22d3ee",
+  LOITER: "#4ade80",
+  CIRCLE: "#4ade80",
+  RTL: "#f472b6",
+  QRTL: "#f472b6",
+  CRUISE: "#a78bfa",
+  STABILIZE: "#a78bfa",
+  TRAINING: "#a78bfa",
+  GUIDED: "#38bdf8"
+};
+
+export function getFlightModeColor(mode) {
+  const key = String(mode || "").toUpperCase();
+  return FLIGHT_MODE_COLORS[key] || "#e2e8f0";
+}
 
 const DEFAULT_ORIGIN_LAT_E7 = -76181431;
 const DEFAULT_ORIGIN_LON_E7 = 1128460063;
@@ -88,6 +111,8 @@ export class DropScene3D {
     this.lastFrameT = 0;
     this.renderSimTimeS = 0;
     this.hasTelemetry = false;
+    this.replayMode = false;
+    this._initialFollowSnapped = false;
     this._lastFrameSpeed = 0;
     this._lastFrameVd = 0;
 
@@ -127,7 +152,7 @@ export class DropScene3D {
     const w = this.container.clientWidth || 1280;
     const h = this.container.clientHeight || 720;
     this.camera = new THREE.PerspectiveCamera(50, w / h, 0.5, 80000);
-    this.camera.position.set(170, 150, 210);
+    this.camera.position.set(-55, 38, 75);
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -147,7 +172,7 @@ export class DropScene3D {
     this.controls.maxPolarAngle = Math.PI * 0.495;
     this.controls.minDistance = 12;
     this.controls.maxDistance = 5500000;
-    this.controls.target.set(15, 12, -140);
+    this.controls.target.set(0, 2, 0);
 
     window.addEventListener("resize", () => this.resize());
   }
@@ -165,6 +190,7 @@ export class DropScene3D {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    this.replayTrailMaterial?.resolution.set(w, h);
   }
 
   _initEnvironment() {
@@ -263,11 +289,24 @@ export class DropScene3D {
     this.trailGeo.setDrawRange(0, 0);
     this.trailLine = new THREE.Line(
       this.trailGeo,
-      new THREE.LineBasicMaterial({ color: "#2f81f7", transparent: true, opacity: 0.95 })
+      new THREE.LineBasicMaterial({ color: "#00e5ff", transparent: true, opacity: 1.0 })
     );
     this.trailLine.frustumCulled = false;
     this.trailLine.renderOrder = 29;
     this.scene.add(this.trailLine);
+
+    const wInit = this.container.clientWidth || 1280;
+    const hInit = this.container.clientHeight || 720;
+    this.replayTrailMaterial = new LineMaterial({
+      color: 0xffffff,
+      linewidth: 3.5,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.98,
+      dashed: false,
+      resolution: new THREE.Vector2(wInit, hInit)
+    });
+    this.replayTrailLine = null;
 
     this.windArrow = new THREE.ArrowHelper(
       new THREE.Vector3(1, 0, 0),
@@ -748,11 +787,18 @@ export class DropScene3D {
   resetFlightVisuals() {
     this.trailCount = 0;
     this.trailGeo.setDrawRange(0, 0);
+    this.trailLine.visible = !this.replayMode;
+    if (this.replayTrailLine) {
+      this.scene.remove(this.replayTrailLine);
+      this.replayTrailLine.geometry?.dispose();
+      this.replayTrailLine = null;
+    }
     this.resetDropVisuals();
     this._releaseAwaitingReset = false;
     this.lastFrameT = 0;
     this.renderSimTimeS = 0;
     this.hasTelemetry = false;
+    this._initialFollowSnapped = false;
     this.motion.resetLive();
 
     this.aircraftGroup.position.set(0, 0.4, 0);
@@ -810,6 +856,10 @@ export class DropScene3D {
       this.hasTelemetry = true;
       this.groundShadowGroup.visible = true;
       this.aircraftStem.visible = true;
+      if (!this._initialFollowSnapped && this.cameraMode === "follow") {
+        this._initialFollowSnapped = true;
+        this.focusAircraft();
+      }
     } else if (Math.abs(frame.t_rel_s - this.renderSimTimeS) > 0.45) {
       this.renderSimTimeS = frame.t_rel_s;
     } else {
@@ -902,6 +952,88 @@ export class DropScene3D {
     this.missLine.visible = this.simImpactGroup.visible && Boolean(this.targetNed);
   }
 
+  setReplayPath(frames) {
+    this.replayMode = true;
+    this.resetFlightVisuals();
+    this.trailLine.visible = false;
+    const valid = (frames || []).filter((f) => f && f.lat_e7 !== 0 && f.lon_e7 !== 0);
+    if (valid.length < 2) return;
+
+    const maxPts = this.maxTrailPoints;
+    const step = valid.length > maxPts ? (valid.length - 1) / (maxPts - 1) : 1;
+    const outCount = Math.min(valid.length, maxPts);
+    const tmp = new THREE.Vector3();
+    const tmpColor = new THREE.Color();
+    const positions = [];
+    const colors = [];
+
+    for (let i = 0; i < outCount; i++) {
+      const f = valid[Math.min(valid.length - 1, Math.round(i * step))];
+      const ned = degE7ToNED(f.lat_e7, f.lon_e7, f.alt_agl_m || 0, this.originLatE7, this.originLonE7);
+      nedToThree(ned.n, ned.e, ned.d, tmp);
+      positions.push(tmp.x, Math.max(0.35, tmp.y), tmp.z);
+      tmpColor.set(getFlightModeColor(f.mode));
+      colors.push(tmpColor.r, tmpColor.g, tmpColor.b);
+    }
+
+    const geo = new LineGeometry();
+    geo.setPositions(positions);
+    geo.setColors(colors);
+
+    const w = this.container.clientWidth || 1280;
+    const h = this.container.clientHeight || 720;
+    this.replayTrailMaterial.resolution.set(w, h);
+    this.replayTrailLine = new Line2(geo, this.replayTrailMaterial);
+    this.replayTrailLine.renderOrder = 29;
+    this.replayTrailLine.frustumCulled = false;
+    this.scene.add(this.replayTrailLine);
+  }
+
+  setReplayPose(frame, simTimeS, releaseFrame = null) {
+    if (!frame || !frame.lat_e7 || !frame.lon_e7) return;
+    this.replayMode = true;
+    const acNed = degE7ToNED(
+      frame.lat_e7,
+      frame.lon_e7,
+      frame.alt_agl_m || 0,
+      this.originLatE7,
+      this.originLonE7
+    );
+    this.prevRenderPos.copy(this.renderPos);
+    nedToThree(acNed.n, acNed.e, acNed.d, this.renderPos);
+    if (!this.hasTelemetry) {
+      this.prevRenderPos.copy(this.renderPos);
+    }
+    nedEulerToThreeQuaternion(frame.roll || 0, frame.pitch || 0, frame.yaw || 0, this.renderQuat);
+    this.renderSimTimeS = simTimeS;
+    this.lastFrameT = simTimeS;
+    this._lastFrameSpeed = frame.groundspeed || 0;
+    this._lastFrameVd = frame.vd || 0;
+    this.hasTelemetry = true;
+    this.groundShadowGroup.visible = true;
+    this.aircraftStem.visible = true;
+    if (!this._initialFollowSnapped && this.cameraMode === "follow") {
+      this._initialFollowSnapped = true;
+      this.focusAircraft();
+    }
+
+    this._applyAncillaryTelemetry(frame, acNed);
+
+    if (releaseFrame && releaseFrame.lat_e7 && !this.dropEvent) {
+      const relNed = degE7ToNED(
+        releaseFrame.lat_e7,
+        releaseFrame.lon_e7,
+        releaseFrame.alt_agl_m || 0,
+        this.originLatE7,
+        this.originLonE7
+      );
+      this._triggerDropFromFrame(releaseFrame, relNed, { releaseClockMs: null });
+    }
+    if (this.dropEvent) {
+      this._updateDropVisualsAtTime(simTimeS);
+    }
+  }
+
   _animate(nowMs) {
     this._rafId = requestAnimationFrame((t) => this._animate(t));
     if (!this._lastAnimMs) {
@@ -917,7 +1049,7 @@ export class DropScene3D {
       this.onPerfStats({ fps: Math.round(this._fpsEma) });
     }
 
-    if (this.hasTelemetry) {
+    if (this.hasTelemetry && !this.replayMode) {
       this.prevRenderPos.copy(this.renderPos);
       const isMoving = this._lastFrameSpeed > 0.4 || Math.abs(this._lastFrameVd) > 0.3;
       this.motion.sampleLive(dt, isMoving, this.renderPos, this.renderQuat);
@@ -954,7 +1086,9 @@ export class DropScene3D {
         this.windArrow.position.set(this.renderPos.x, this.renderPos.y + 18, this.renderPos.z);
       }
 
-      this._appendTrailPoint(this.renderPos);
+      if (!this.replayMode) {
+        this._appendTrailPoint(this.renderPos);
+      }
 
       this._frameDelta.subVectors(this.renderPos, this.prevRenderPos);
       if (this.cameraMode === "follow") {

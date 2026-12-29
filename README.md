@@ -238,6 +238,18 @@ Servo pelepasan **hanya diizinkan membuka** (`1975` $\rightarrow$ `1200 µs`) ap
 
 ---
 
+## Dokumentasi Modul (`docs/`)
+
+Penjelasan teknis lengkap tiap komponen utama dipisahkan ke dalam folder [`docs/`](docs/README.md):
+
+| Modul | Dokumen | Tag Rilis |
+| :--- | :--- | :--- |
+| **Lua Dropping Controller** | [`docs/lua.md`](docs/lua.md) | — |
+| **ESPYRO GCS (Live Monitor)** | [`docs/espyro-gcs.md`](docs/espyro-gcs.md) | `gcs-v1.0.0` |
+| **ESPYRO Log Viewer** | [`docs/log-viewer.md`](docs/log-viewer.md) | `log-viewer-v2.0.0` |
+
+---
+
 ## Struktur Folder
 
 ```text
@@ -250,9 +262,15 @@ dropping-system/
 │   ├── logo-espyro-putih.png      # Emblem raster putih ESPYRO
 │   └── logo-espyro-putih.svg      # Emblem vektor SVG putih bersih (4 path, viewBox simetris)
 ├── bridge/
+│   ├── bin_io.py                  # Parser log DataFlash ArduPilot (.bin)
 │   ├── server.py                  # Server WebSocket/REST + rate ladder MAVLink & sinkronisasi misi FC
 │   ├── tile_proxy.py              # Proxy tile Satelit/OSM dengan cache disk lokal (logs/tile_cache/)
 │   └── tlog_io.py                 # Recorder & parser file .tlog (kompatibel Mission Planner)
+├── docs/
+│   ├── README.md                  # Indeks dokumentasi modul
+│   ├── lua.md                     # Dokumentasi skrip Lua dropping controller & safety gates
+│   ├── espyro-gcs.md              # Dokumentasi halaman utama ESPYRO GCS (Live Monitor)
+│   └── log-viewer.md              # Dokumentasi halaman ESPYRO Log Viewer (v2.0)
 ├── lua/
 │   ├── drop_calc.lua              # Skrip Lua FC (RK4 + trigger prediktif t_go + safety gate > 30 m & armed)
 │   └── modules/
@@ -273,6 +291,7 @@ dropping-system/
 │   └── verify_stage3_e2e.py       # Verifikasi otomatis Bridge, .tlog replay, & JS physics
 ├── viewer/                        # Aplikasi web Three.js + Vite 6 + Tailwind CSS v4 (ESPYRO Ground Viewer)
 │   ├── index.html                 # Layout utama (Header, Panel Kiri resizable + 5×3 + Dropping, Pop-up Messages)
+│   ├── logs.html                  # Halaman evaluasi pascaterbang (.tlog & .bin)
 │   ├── style.css                  # Tailwind v4 @import + @theme ESPYRO Base Light + komponen state JS
 │   ├── vite.config.js             # Konfigurasi Vite + @tailwindcss/vite + proxy /ws, /api, /assets
 │   ├── public/

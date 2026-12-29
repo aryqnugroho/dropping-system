@@ -50,16 +50,24 @@ function findNearestIndex(frames, tSec) {
   return lo;
 }
 
-function computeRange(frames, seriesList) {
+function computeRange(frames, seriesList, startS, endS, extraValues = []) {
   let lo = Infinity;
   let hi = -Infinity;
   for (const s of seriesList) {
     for (let i = 0; i < frames.length; i++) {
+      const t = frames[i].t_rel_s;
+      if (t < startS || t > endS) continue;
       const v = s.getValue(frames[i]);
       if (v != null && Number.isFinite(v)) {
         if (v < lo) lo = v;
         if (v > hi) hi = v;
       }
+    }
+  }
+  for (const val of extraValues) {
+    if (Number.isFinite(val)) {
+      if (val < lo) lo = val;
+      if (val > hi) hi = val;
     }
   }
   if (!Number.isFinite(lo) || !Number.isFinite(hi)) return null;
@@ -80,19 +88,28 @@ function fmtTick(v) {
 }
 
 export class LogChart {
-  constructor({ canvas, onSeek }) {
+  constructor({ canvas, onSeek, onViewRangeChange }) {
     this.canvas = canvas;
     this.ctx = canvas ? canvas.getContext("2d") : null;
     this.onSeek = onSeek || null;
+    this.onViewRangeChange = onViewRangeChange || null;
 
     this.frames = [];
     this.durationS = 0;
+    this.viewStartS = 0;
+    this.viewEndS = 0;
     this.releaseTimesS = [];
     this.series = [];
+    this.thresholds = [];
     this.modeBands = [];
     this.cursorTimeS = 0;
     this.hoverTimeS = null;
     this.dragging = false;
+    this._panMoved = false;
+    this._downX = 0;
+    this._downY = 0;
+    this._downViewStart = 0;
+    this._downViewEnd = 0;
 
     this.width = 640;
     this.height = 180;
@@ -117,51 +134,167 @@ export class LogChart {
       const plotW = Math.max(1, this.width - this.pad.left - this.pad.right);
       const x = clientX - rect.left - this.pad.left;
       const frac = Math.max(0, Math.min(1, x / plotW));
-      return frac * this.durationS;
+      const span = Math.max(0, this.viewEndS - this.viewStartS);
+      return this.viewStartS + frac * span;
     };
 
     this.canvas.addEventListener("pointerdown", (e) => {
-      if (!this.frames.length || this.durationS <= 0) return;
+      if (!this.frames.length || this.durationS <= 0 || e.button !== 0) return;
       this.dragging = true;
+      this._panMoved = false;
+      this._downX = e.clientX;
+      this._downY = e.clientY;
+      this._downViewStart = this.viewStartS;
+      this._downViewEnd = this.viewEndS;
       try {
         this.canvas.setPointerCapture(e.pointerId);
       } catch {
         // noop
       }
-      const t = clientXToTime(e.clientX);
-      this.hoverTimeS = t;
-      this.onSeek?.(t);
+      if (this.isZoomed()) {
+        this.canvas.style.cursor = "grabbing";
+      }
     });
 
     this.canvas.addEventListener("pointermove", (e) => {
       if (!this.frames.length || this.durationS <= 0) return;
-      const t = clientXToTime(e.clientX);
-      this.hoverTimeS = t;
       if (this.dragging) {
-        this.onSeek?.(t);
+        const dx = e.clientX - this._downX;
+        if (Math.abs(dx) > 4) {
+          this._panMoved = true;
+        }
+        if (this._panMoved && this.isZoomed()) {
+          const plotW = Math.max(1, this.width - this.pad.left - this.pad.right);
+          const span = this._downViewEnd - this._downViewStart;
+          const dt = -(dx / plotW) * span;
+          let nextStart = this._downViewStart + dt;
+          let nextEnd = nextStart + span;
+          if (nextStart < 0) {
+            nextStart = 0;
+            nextEnd = span;
+          }
+          if (nextEnd > this.durationS) {
+            nextEnd = this.durationS;
+            nextStart = Math.max(0, nextEnd - span);
+          }
+          this.viewStartS = nextStart;
+          this.viewEndS = nextEnd;
+          this.hoverTimeS = null;
+          this.onViewRangeChange?.(this.isZoomed(), this.viewStartS, this.viewEndS);
+          this.draw();
+        }
       } else {
+        this.hoverTimeS = clientXToTime(e.clientX);
         this.draw();
       }
     });
 
-    const endDrag = (e) => {
+    const endDrag = (e, cancelled = false) => {
       if (!this.dragging) return;
+      const wasPan = this._panMoved;
       this.dragging = false;
+      this._panMoved = false;
       try {
         this.canvas.releasePointerCapture(e.pointerId);
       } catch {
         // noop
       }
+      this._syncCursorStyle();
+      if (!cancelled && !wasPan && this.frames.length && this.durationS > 0) {
+        const t = clientXToTime(e.clientX);
+        this.hoverTimeS = t;
+        this.onSeek?.(t);
+      }
     };
 
-    this.canvas.addEventListener("pointerup", endDrag);
-    this.canvas.addEventListener("pointercancel", endDrag);
+    this.canvas.addEventListener("pointerup", (e) => endDrag(e, false));
+    this.canvas.addEventListener("pointercancel", (e) => endDrag(e, true));
     this.canvas.addEventListener("pointerleave", () => {
       if (!this.dragging) {
         this.hoverTimeS = null;
         this.draw();
       }
     });
+
+    this.canvas.addEventListener("dblclick", () => {
+      if (!this.frames.length || this.durationS <= 0) return;
+      if (this.isZoomed()) {
+        this.resetZoom();
+      }
+    });
+
+    this.canvas.addEventListener(
+      "wheel",
+      (e) => {
+        if (!this.frames.length || this.durationS <= 0) return;
+        e.preventDefault();
+        const anchorT = clientXToTime(e.clientX);
+        const curSpan = Math.max(0.5, this.viewEndS - this.viewStartS);
+        const frac = (anchorT - this.viewStartS) / curSpan;
+        const zoomFactor = e.deltaY < 0 ? 0.8 : 1.25;
+        const minSpan = Math.min(3.0, this.durationS);
+        const nextSpan = Math.max(minSpan, Math.min(this.durationS, curSpan * zoomFactor));
+        let nextStart = anchorT - frac * nextSpan;
+        let nextEnd = nextStart + nextSpan;
+        if (nextStart < 0) {
+          nextStart = 0;
+          nextEnd = nextSpan;
+        }
+        if (nextEnd > this.durationS) {
+          nextEnd = this.durationS;
+          nextStart = Math.max(0, nextEnd - nextSpan);
+        }
+        this.setViewRange(nextStart, nextEnd);
+      },
+      { passive: false }
+    );
+  }
+
+  _syncCursorStyle() {
+    if (!this.canvas) return;
+    if (this.dragging && this.isZoomed()) {
+      this.canvas.style.cursor = "grabbing";
+    } else if (this.isZoomed()) {
+      this.canvas.style.cursor = "grab";
+    } else {
+      this.canvas.style.cursor = "crosshair";
+    }
+  }
+
+  isZoomed() {
+    return (
+      this.durationS > 0 &&
+      (this.viewStartS > 0.05 || this.viewEndS < this.durationS - 0.05)
+    );
+  }
+
+  setViewRange(startS, endS) {
+    if (this.durationS <= 0) {
+      this.viewStartS = 0;
+      this.viewEndS = 0;
+      this._syncCursorStyle();
+      this.onViewRangeChange?.(false, 0, 0);
+      this.draw();
+      return;
+    }
+    const minSpan = Math.min(3.0, this.durationS);
+    let s = Math.max(0, Math.min(this.durationS, Number(startS ?? 0)));
+    let e = Math.max(0, Math.min(this.durationS, Number(endS ?? this.durationS)));
+    if (e - s < minSpan) {
+      const mid = (s + e) * 0.5;
+      s = Math.max(0, mid - minSpan * 0.5);
+      e = Math.min(this.durationS, s + minSpan);
+      s = Math.max(0, e - minSpan);
+    }
+    this.viewStartS = s;
+    this.viewEndS = e;
+    this._syncCursorStyle();
+    this.onViewRangeChange?.(this.isZoomed(), this.viewStartS, this.viewEndS);
+    this.draw();
+  }
+
+  resetZoom() {
+    this.setViewRange(0, this.durationS);
   }
 
   resize() {
@@ -181,17 +314,81 @@ export class LogChart {
     }
   }
 
-  setData({ frames = [], durationS = 0, releaseTimesS = [], series = [], modeBands = [] }) {
+  setData({
+    frames = [],
+    durationS = 0,
+    releaseTimesS = [],
+    series = [],
+    thresholds = [],
+    modeBands = [],
+    resetView = false
+  }) {
+    const newDur = Math.max(0, Number(durationS || 0));
+    const durChanged = Math.abs(newDur - this.durationS) > 0.01;
     this.frames = frames;
-    this.durationS = Math.max(0, Number(durationS || 0));
+    this.durationS = newDur;
     this.releaseTimesS = releaseTimesS || [];
     this.series = series || [];
+    this.thresholds = thresholds || [];
     this.modeBands = modeBands || [];
+    if (resetView || durChanged || this.viewEndS <= 0 || this.viewEndS > newDur) {
+      this.viewStartS = 0;
+      this.viewEndS = newDur;
+      this._syncCursorStyle();
+      this.onViewRangeChange?.(false, 0, newDur);
+    }
     this.draw();
   }
 
-  setCursorTime(tSec) {
-    this.cursorTimeS = Math.max(0, Math.min(this.durationS || 0, Number(tSec || 0)));
+  setCursorTime(tSec, { autoFollow = true } = {}) {
+    const nextT = Math.max(0, Math.min(this.durationS || 0, Number(tSec || 0)));
+    this.cursorTimeS = nextT;
+
+    if (autoFollow && this.isZoomed()) {
+      const span = Math.max(0.5, this.viewEndS - this.viewStartS);
+      const rightEdge = this.viewEndS - span * 0.06;
+      const leftEdge = this.viewStartS + span * 0.06;
+      let nextStart = this.viewStartS;
+      let nextEnd = this.viewEndS;
+      let moved = false;
+
+      if (nextT > this.viewEndS || nextT < this.viewStartS) {
+        // Large scrub or outside window: center the zoomed window on playhead
+        nextStart = nextT - span * 0.5;
+        nextEnd = nextStart + span;
+        moved = true;
+      } else if (nextT > rightEdge && this.viewEndS < this.durationS) {
+        // Smooth follow forward near right margin
+        nextEnd = nextT + span * 0.12;
+        nextStart = nextEnd - span;
+        moved = true;
+      } else if (nextT < leftEdge && this.viewStartS > 0) {
+        // Smooth follow backward near left margin
+        nextStart = nextT - span * 0.12;
+        nextEnd = nextStart + span;
+        moved = true;
+      }
+
+      if (moved) {
+        if (nextStart < 0) {
+          nextStart = 0;
+          nextEnd = span;
+        }
+        if (nextEnd > this.durationS) {
+          nextEnd = this.durationS;
+          nextStart = Math.max(0, nextEnd - span);
+        }
+        if (
+          Math.abs(nextStart - this.viewStartS) > 1e-4 ||
+          Math.abs(nextEnd - this.viewEndS) > 1e-4
+        ) {
+          this.viewStartS = nextStart;
+          this.viewEndS = nextEnd;
+          this.onViewRangeChange?.(this.isZoomed(), this.viewStartS, this.viewEndS);
+        }
+      }
+    }
+
     this.draw();
   }
 
@@ -204,7 +401,8 @@ export class LogChart {
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
-    const hasRight = this.series.some((s) => s.axis === "right");
+    const activeSeries = this.series.filter((s) => s.visible !== false);
+    const hasRight = activeSeries.some((s) => s.axis === "right");
     this.pad.right = hasRight ? 50 : 16;
     this.pad.left = 50;
 
@@ -220,17 +418,25 @@ export class LogChart {
       return;
     }
 
-    const timeToX = (t) => pl + (t / this.durationS) * pw;
+    const vStart = this.viewStartS;
+    const vEnd = this.viewEndS > vStart ? this.viewEndS : this.durationS;
+    const vSpan = Math.max(1e-3, vEnd - vStart);
+    const timeToX = (t) => pl + ((t - vStart) / vSpan) * pw;
 
-    // 1. Flight mode bands + high-contrast top ribbon
+    // 1. Flight mode bands + high-contrast top ribbon (clipped to zoomed range)
     const ribbonH = 18;
     const ribbonY = pt - ribbonH - 2;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(pl, ribbonY, pw, ribbonH + 2 + ph);
+    ctx.clip();
     ctx.font = `700 9px ${FONT_SANS}`;
     ctx.textBaseline = "middle";
     for (let i = 0; i < this.modeBands.length; i++) {
       const band = this.modeBands[i];
-      const x0 = timeToX(band.start);
-      const x1 = timeToX(band.end);
+      if (band.end < vStart || band.start > vEnd) continue;
+      const x0 = Math.max(pl, timeToX(band.start));
+      const x1 = Math.min(pl + pw, timeToX(band.end));
       const bw = x1 - x0;
       if (bw < 1) continue;
       const st = MODE_STYLES[band.mode] || DEFAULT_MODE_STYLE;
@@ -246,7 +452,7 @@ export class LogChart {
       ctx.fillRect(x0, ribbonY, bw, 3);
 
       // Mode transition divider line
-      if (i > 0) {
+      if (i > 0 && band.start >= vStart) {
         ctx.save();
         ctx.strokeStyle = st.bar;
         ctx.lineWidth = 1;
@@ -264,12 +470,23 @@ export class LogChart {
         ctx.fillText(band.mode, x0 + 5, ribbonY + ribbonH * 0.5 + 1.5);
       }
     }
+    ctx.restore();
 
-    // 2. Compute left & right Y ranges
-    const leftSeries = this.series.filter((s) => s.axis !== "right");
-    const rightSeries = this.series.filter((s) => s.axis === "right");
-    const leftRange = computeRange(this.frames, leftSeries);
-    const rightRange = computeRange(this.frames, rightSeries);
+    // 2. Compute left & right Y ranges (visible series + zoomed window + thresholds)
+    const leftSeries = activeSeries.filter((s) => s.axis !== "right");
+    const rightSeries = activeSeries.filter((s) => s.axis === "right");
+    const leftThreshVals = this.thresholds
+      .filter((t) => t.axis !== "right")
+      .map((t) => t.value);
+    const rightThreshVals = this.thresholds
+      .filter((t) => t.axis === "right")
+      .map((t) => t.value);
+    const leftRange = leftSeries.length
+      ? computeRange(this.frames, leftSeries, vStart, vEnd, leftThreshVals)
+      : null;
+    const rightRange = rightSeries.length
+      ? computeRange(this.frames, rightSeries, vStart, vEnd, rightThreshVals)
+      : null;
 
     const yFor = (v, range) => pt + ph - ((v - range.min) / (range.max - range.min)) * ph;
 
@@ -288,14 +505,14 @@ export class LogChart {
 
       if (leftRange) {
         const val = leftRange.min + frac * (leftRange.max - leftRange.min);
-        ctx.fillStyle = leftSeries[0]?.color || "#4b6077";
+        ctx.fillStyle = leftSeries.length === 1 ? leftSeries[0].color : "#4b6077";
         ctx.textAlign = "right";
         ctx.textBaseline = "middle";
         ctx.fillText(fmtTick(val), pl - 6, y);
       }
       if (rightRange) {
         const val = rightRange.min + frac * (rightRange.max - rightRange.min);
-        ctx.fillStyle = rightSeries[0]?.color || "#4b6077";
+        ctx.fillStyle = rightSeries.length === 1 ? rightSeries[0].color : "#4b6077";
         ctx.textAlign = "left";
         ctx.textBaseline = "middle";
         ctx.fillText(fmtTick(val), pl + pw + 6, y);
@@ -308,35 +525,80 @@ export class LogChart {
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
     for (let i = 0; i <= xTicks; i++) {
-      const t = (i / xTicks) * this.durationS;
+      const t = vStart + (i / xTicks) * vSpan;
       const x = timeToX(t);
       ctx.beginPath();
       ctx.strokeStyle = "#edf2f7";
       ctx.moveTo(x, pt);
       ctx.lineTo(x, pt + ph);
       ctx.stroke();
-      ctx.fillText(fmtClock(t), x, pt + ph + 5);
+      ctx.fillText(vSpan <= 30 ? fmtClockPrecise(t) : fmtClock(t), x, pt + ph + 5);
     }
 
     // Plot border
     ctx.strokeStyle = "#d8e2ec";
     ctx.strokeRect(pl, pt, pw, ph);
 
-    // 5. Series curves (with light pixel decimation for very long logs)
-    const stride = Math.max(1, Math.floor(this.frames.length / Math.max(200, pw)));
+    // 5. Series curves (with light pixel decimation inside zoomed range)
     ctx.save();
     ctx.beginPath();
     ctx.rect(pl, pt, pw, ph);
     ctx.clip();
 
-    for (const s of this.series) {
+    // 5a. Horizontal diagnostic threshold lines
+    for (const th of this.thresholds) {
+      const range = th.axis === "right" ? rightRange : leftRange;
+      if (!range || !Number.isFinite(th.value)) continue;
+      if (th.value < range.min || th.value > range.max) continue;
+      const ty = yFor(th.value, range);
+      ctx.save();
+      ctx.strokeStyle = th.color || "#b91c1c";
+      ctx.globalAlpha = 0.72;
+      ctx.lineWidth = 1.25;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(pl, ty);
+      ctx.lineTo(pl + pw, ty);
+      ctx.stroke();
+      ctx.restore();
+
+      if (th.label) {
+        ctx.save();
+        ctx.font = `600 9px ${FONT_SANS}`;
+        const tw = ctx.measureText(th.label).width + 10;
+        const tx = pl + 8;
+        const labelY = ty - 14 >= pt + 2 ? ty - 14 : ty + 2;
+        ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
+        ctx.strokeStyle = th.color || "#b91c1c";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(tx, labelY, tw, 12, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = th.color || "#b91c1c";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillText(th.label, tx + 5, labelY + 6.5);
+        ctx.restore();
+      }
+    }
+
+    // Estimate visible frame count for smooth decimation
+    let startIdx = Math.max(0, findNearestIndex(this.frames, vStart) - 1);
+    let endIdx = Math.min(this.frames.length - 1, findNearestIndex(this.frames, vEnd) + 1);
+    const visCount = Math.max(1, endIdx - startIdx + 1);
+    const stride = Math.max(1, Math.floor(visCount / Math.max(200, pw)));
+
+    for (const s of activeSeries) {
       const range = s.axis === "right" ? rightRange : leftRange;
       if (!range) continue;
+      ctx.save();
       ctx.strokeStyle = s.color;
-      ctx.lineWidth = 2.0;
+      ctx.lineWidth = s.dashed ? 1.7 : 2.0;
+      if (s.dashed) ctx.setLineDash([6, 4]);
       ctx.beginPath();
       let started = false;
-      for (let i = 0; i < this.frames.length; i += stride) {
+      for (let i = startIdx; i <= endIdx; i += stride) {
         const f = this.frames[i];
         const v = s.getValue(f);
         if (v == null || !Number.isFinite(v)) {
@@ -352,15 +614,15 @@ export class LogChart {
           ctx.lineTo(x, y);
         }
       }
-      const lastIdx = this.frames.length - 1;
-      if (lastIdx > 0 && lastIdx % stride !== 0) {
-        const f = this.frames[lastIdx];
+      if (endIdx > startIdx && (endIdx - startIdx) % stride !== 0) {
+        const f = this.frames[endIdx];
         const v = s.getValue(f);
         if (v != null && Number.isFinite(v) && started) {
           ctx.lineTo(timeToX(f.t_rel_s), yFor(v, range));
         }
       }
       ctx.stroke();
+      ctx.restore();
     }
 
     // 6. Release markers
@@ -384,8 +646,8 @@ export class LogChart {
       ctx.fillText("REL", x, pt + 8);
     }
 
-    // 7. Playhead cursor line
-    const cx = timeToX(this.cursorTimeS);
+    // 7. Playhead cursor line (clamped strictly inside plot bounds)
+    const cx = Math.max(pl, Math.min(pl + pw, timeToX(this.cursorTimeS)));
     ctx.strokeStyle = "#0a1e33";
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -397,7 +659,7 @@ export class LogChart {
     const curIdx = findNearestIndex(this.frames, this.cursorTimeS);
     if (curIdx >= 0) {
       const f = this.frames[curIdx];
-      for (const s of this.series) {
+      for (const s of activeSeries) {
         const range = s.axis === "right" ? rightRange : leftRange;
         if (!range) continue;
         const v = s.getValue(f);
@@ -412,7 +674,7 @@ export class LogChart {
     ctx.restore();
 
     // 8. Hover tooltip plate
-    if (this.hoverTimeS != null && !this.dragging) {
+    if (this.hoverTimeS != null && !this.dragging && activeSeries.length > 0) {
       const hIdx = findNearestIndex(this.frames, this.hoverTimeS);
       if (hIdx >= 0) {
         const f = this.frames[hIdx];
@@ -427,7 +689,7 @@ export class LogChart {
         ctx.setLineDash([]);
 
         const lines = [`t = ${fmtClockPrecise(f.t_rel_s)}`];
-        for (const s of this.series) {
+        for (const s of activeSeries) {
           const v = s.getValue(f);
           const vStr =
             v == null || !Number.isFinite(v)
@@ -459,7 +721,7 @@ export class LogChart {
         ctx.textAlign = "left";
         ctx.textBaseline = "middle";
         lines.forEach((line, idx) => {
-          ctx.fillStyle = idx === 0 ? "#0a1e33" : this.series[idx - 1]?.color || "#0a1e33";
+          ctx.fillStyle = idx === 0 ? "#0a1e33" : activeSeries[idx - 1]?.color || "#0a1e33";
           ctx.fillText(line, bx + 8, by + 5 + lineH * idx + lineH * 0.5);
         });
       }

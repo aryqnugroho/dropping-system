@@ -22,6 +22,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "sitl"))
 
+from bridge.bin_io import load_log_timeline  # noqa: E402
 from bridge.tile_proxy import TILE_CACHE_DIR, TILE_URLS, setup_tile_proxy  # noqa: E402
 from bridge.tlog_io import (  # noqa: E402
     StatusTextAssembler,
@@ -710,6 +711,8 @@ TLOG_CACHE_KEY = web.AppKey("tlog_cache", dict)
 
 
 def _timeline_sample_hz(size_bytes: int) -> float:
+    if size_bytes > 25 * 1024 * 1024:
+        return 8.0
     if size_bytes > 10 * 1024 * 1024:
         return 10.0
     if size_bytes > 2 * 1024 * 1024:
@@ -720,9 +723,11 @@ def _timeline_sample_hz(size_bytes: int) -> float:
 def _timeline_json(tl: TlogTimeline, display_name: Optional[str] = None) -> Dict[str, Any]:
     return {
         "ok": True,
+        "log_format": tl.log_format,
         "current_tlog": display_name or tl.path.name,
         "duration_s": tl.duration_s,
         "home": tl.home,
+        "waypoints": tl.waypoints,
         "release_times_s": tl.release_times_s,
         "release_events": tl.release_events,
         "frames": tl.frames,
@@ -732,7 +737,7 @@ def _timeline_json(tl: TlogTimeline, display_name: Optional[str] = None) -> Dict
 def build_app(runtime: BridgeRuntime) -> web.Application:
     app = web.Application(
         middlewares=[cors_middleware],
-        client_max_size=64 * 1024 * 1024,
+        client_max_size=128 * 1024 * 1024,
     )
     app[RUNTIME_KEY] = runtime
     app[TLOG_CACHE_KEY] = {}
@@ -885,21 +890,29 @@ def build_app(runtime: BridgeRuntime) -> web.Application:
             filename = Path(raw_name).name or "upload.tlog"
             data = await request.read()
 
-        if not filename.lower().endswith(".tlog"):
-            return web.json_response({"ok": False, "error": "Hanya file berekstensi .tlog yang didukung."}, status=400)
+        lower_name = filename.lower()
+        if not (lower_name.endswith(".tlog") or lower_name.endswith(".bin")):
+            return web.json_response(
+                {"ok": False, "error": "Hanya file berekstensi .tlog atau .bin yang didukung."},
+                status=400,
+            )
         if not data:
-            return web.json_response({"ok": False, "error": "File .tlog kosong."}, status=400)
+            return web.json_response({"ok": False, "error": "File log kosong."}, status=400)
 
+        suffix = ".bin" if lower_name.endswith(".bin") else ".tlog"
         tmp_path: Optional[Path] = None
         try:
-            with tempfile.NamedTemporaryFile(suffix=".tlog", delete=False) as tf:
+            with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tf:
                 tf.write(data)
                 tmp_path = Path(tf.name)
             sample_hz = _timeline_sample_hz(len(data))
-            tl = await asyncio.to_thread(load_tlog_timeline, tmp_path, sample_hz)
+            tl = await asyncio.to_thread(load_log_timeline, tmp_path, sample_hz)
             return web.json_response(_timeline_json(tl, display_name=filename))
         except Exception as exc:
-            return web.json_response({"ok": False, "error": f"Gagal memparsing upload .tlog: {exc}"}, status=400)
+            return web.json_response(
+                {"ok": False, "error": f"Gagal memparsing upload {suffix}: {exc}"},
+                status=400,
+            )
         finally:
             if tmp_path is not None:
                 try:
@@ -939,6 +952,7 @@ def build_app(runtime: BridgeRuntime) -> web.Application:
     app.router.add_get("/api/mission", handle_mission)
     app.router.add_get("/api/replay_timeline", handle_replay_timeline)
     app.router.add_post("/api/upload_tlog", handle_upload_tlog)
+    app.router.add_post("/api/upload_log", handle_upload_tlog)
     setup_tile_proxy(app)
     app.router.add_post("/api/target", handle_set_target)
     app.router.add_post("/api/reset_drop", handle_reset_drop)

@@ -8,22 +8,21 @@
       type="image/svg+xml"
       href="/assets/logo-espyro-putih.svg"
     />
-    <title>ESPYRO Log Viewer — .tlog Replay &amp; Evaluasi</title>
+    <title>ESPYRO Log Viewer — Evaluasi .tlog &amp; .bin</title>
   </head>
   <body>
     <div id="app" class="flex h-full w-full flex-col">
+      <!-- Topbar: Matched to index.html style with centered Upload Log -->
       <header
-        class="z-10 flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border bg-surface px-4 py-3 lg:flex-nowrap"
+        class="z-10 grid shrink-0 grid-cols-1 gap-2 border-b border-border bg-surface px-4 py-3 lg:grid-cols-[1fr_auto_1fr] lg:items-center lg:gap-4"
       >
-        <div class="flex min-w-0 items-center gap-3">
+        <div class="flex min-w-0 items-center gap-3 lg:justify-self-start">
           <img
             src="/assets/logo-espyro.png"
             alt="Logo ESPYRO"
             class="block h-10 w-auto shrink-0"
           />
-          <div
-            class="flex min-w-0 flex-col justify-center gap-0.5 leading-tight"
-          >
+          <div class="flex min-w-0 flex-col justify-center gap-0.5 leading-tight">
             <h1
               class="m-0 font-display text-[13px] font-bold tracking-[-0.02em] whitespace-nowrap text-hangar"
             >
@@ -32,110 +31,103 @@
           </div>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2.5">
-          <a
-            href="/"
-            class="btn btn-compact no-underline"
-            title="Kembali ke Live Monitor"
+        <div class="flex min-w-0 flex-wrap items-center justify-center gap-2.5 lg:justify-self-center">
+          <input
+            id="log-file-input"
+            type="file"
+            accept=".tlog,.bin"
+            class="hidden"
+          />
+          <button
+            type="button"
+            id="btn-upload-tlog"
+            class="btn btn-primary btn-compact"
+            title="Unggah file log .tlog atau DataFlash .bin"
           >
-            ← Live Monitor
-          </a>
-
-          <div class="inline-flex items-center gap-1.5">
-            <input
-              id="log-file-input"
-              type="file"
-              accept=".tlog"
-              class="hidden"
-            />
-            <button
-              type="button"
-              id="btn-upload-tlog"
-              class="btn btn-primary btn-compact"
-              title="Unggah file .tlog lokal dari komputer"
+            <svg
+              id="upload-spinner"
+              class="hidden h-3.5 w-3.5 animate-spin text-white"
+              viewBox="0 0 24 24"
+              fill="none"
+              aria-hidden="true"
             >
-              <svg
-                id="upload-spinner"
-                class="hidden h-3.5 w-3.5 animate-spin text-white"
-                viewBox="0 0 24 24"
-                fill="none"
-                aria-hidden="true"
-              >
-                <circle
-                  cx="12"
-                  cy="12"
-                  r="10"
-                  stroke="currentColor"
-                  stroke-width="3"
-                  stroke-opacity="0.3"
-                />
-                <path
-                  d="M22 12a10 10 0 0 1-10 10"
-                  stroke="currentColor"
-                  stroke-width="3"
-                  stroke-linecap="round"
-                />
-              </svg>
-              <svg
-                id="upload-icon"
-                width="13"
-                height="13"
-                viewBox="0 0 24 24"
-                fill="none"
+              <circle
+                cx="12"
+                cy="12"
+                r="10"
                 stroke="currentColor"
-                stroke-width="1.8"
+                stroke-width="3"
+                stroke-opacity="0.3"
+              />
+              <path
+                d="M22 12a10 10 0 0 1-10 10"
+                stroke="currentColor"
+                stroke-width="3"
                 stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                <polyline points="17 8 12 3 7 8" />
-                <line x1="12" y1="3" x2="12" y2="15" />
-              </svg>
-              <span id="upload-btn-label">Upload .tlog</span>
-            </button>
+              />
+            </svg>
+            <svg
+              id="upload-icon"
+              width="13"
+              height="13"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.9"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="17 8 12 3 7 8" />
+              <line x1="12" y1="3" x2="12" y2="15" />
+            </svg>
+            <span id="upload-btn-label">Upload Log</span>
+          </button>
+
+          <div
+            id="log-file-badge"
+            class="hidden flex min-w-0 max-w-[260px] items-center gap-1.5 text-[12px] text-ink-muted"
+          >
+            <span id="log-file-name" class="mono truncate text-[11px] font-medium text-hangar"></span>
             <span
-              id="log-file-name"
-              class="hidden max-w-[200px] truncate rounded-full border border-border bg-canvas px-2.5 py-1 font-mono text-[11px] font-medium text-hangar"
-            ></span>
-          </div>
-
-          <div
-            class="inline-flex items-center gap-0.5 rounded-full border border-border bg-surface-muted p-0.5"
-            role="group"
-            aria-label="Mode Kamera"
-          >
-            <button type="button" class="seg-btn active" data-cam="follow">
-              Follow
-            </button>
-            <button type="button" class="seg-btn" data-cam="chase">
-              Chase
-            </button>
-            <button type="button" class="seg-btn" data-cam="top">Top</button>
-          </div>
-
-          <div
-            class="inline-flex items-center gap-0.5 rounded-full border border-border bg-surface-muted p-0.5"
-            role="group"
-            aria-label="Lapisan Peta"
-          >
-            <button type="button" class="seg-btn active" data-map="satellite">
-              Satelit
-            </button>
-            <button type="button" class="seg-btn" data-map="osm">OSM</button>
-            <button type="button" class="seg-btn" data-map="grid">Grid</button>
+              id="log-format-tag"
+              class="rounded bg-surface-muted px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-ink-muted"
+              >TLOG</span
+            >
           </div>
         </div>
 
-        <div class="flex items-center gap-2">
-          <span id="log-status-chip" class="status-chip mono">PILIH LOG</span>
+        <div class="flex items-center justify-end gap-2 lg:justify-self-end">
+          <a
+            href="/"
+            class="btn btn-compact text-ink-muted no-underline"
+            title="Kembali ke Live Monitor"
+          >
+            <svg
+              width="13"
+              height="13"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <line x1="19" y1="12" x2="5" y2="12" />
+              <polyline points="12 19 5 12 12 5" />
+            </svg>
+            <span>Live Monitor</span>
+          </a>
+
           <button
             type="button"
-            id="btn-toggle-messages"
-            class="btn btn-compact"
+            id="btn-profile-settings"
+            class="btn btn-icon btn-icon-sm"
             aria-pressed="false"
-            aria-controls="messages-popup"
-            title="Buka/tutup daftar Messages STATUSTEXT"
+            aria-controls="profile-popover"
+            title="Ubah ambang stall speed & baterai"
           >
             <svg
               width="14"
@@ -143,7 +135,33 @@
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
-              stroke-width="1.75"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="3" />
+              <path
+                d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
+              />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            id="btn-toggle-messages"
+            class="btn btn-compact"
+            aria-pressed="false"
+            aria-controls="messages-popup"
+            title="Buka daftar pesan STATUSTEXT / MSG"
+          >
+            <svg
+              width="13"
+              height="13"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
               stroke-linecap="round"
               stroke-linejoin="round"
               aria-hidden="true"
@@ -152,26 +170,102 @@
                 d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"
               />
             </svg>
-            <span>Messages</span>
+            <span>Pesan</span>
             <span
               id="msg-count-badge"
-              class="hidden mono inline-flex min-w-4 items-center justify-center rounded-full bg-signal px-1.5 text-[10px] leading-4 font-bold text-hangar"
+              class="hidden mono text-[11px] font-medium text-ink-subtle"
               >0</span
             >
           </button>
         </div>
       </header>
 
+      <!-- Profile threshold popover -->
+      <div
+        id="profile-popover"
+        class="profile-popover hidden"
+        role="dialog"
+        aria-label="Pengaturan Ambang Evaluasi"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="m-0 font-display text-[12px] font-bold text-hangar">
+            Ambang Evaluasi
+          </h2>
+          <button
+            type="button"
+            id="btn-close-profile"
+            class="btn btn-icon btn-icon-sm"
+            aria-label="Tutup pengaturan ambang"
+          >
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </button>
+        </div>
+        <label class="flex flex-col gap-1 text-[11px] font-medium text-ink-muted">
+          <span>Stall Speed (m/s)</span>
+          <input
+            id="cfg-stall-speed"
+            type="number"
+            min="5"
+            max="40"
+            step="0.5"
+            class="field-input mono"
+          />
+        </label>
+        <label class="flex flex-col gap-1 text-[11px] font-medium text-ink-muted">
+          <span>Jumlah Sel Baterai</span>
+          <select id="cfg-cell-count" class="field-input mono">
+            <option value="0">Auto Deteksi</option>
+            <option value="3">3S LiPo</option>
+            <option value="4">4S LiPo</option>
+            <option value="6">6S LiPo</option>
+            <option value="8">8S LiPo</option>
+          </select>
+        </label>
+        <label class="flex flex-col gap-1 text-[11px] font-medium text-ink-muted">
+          <span>Batas Habis per Sel (V)</span>
+          <input
+            id="cfg-min-cell-v"
+            type="number"
+            min="3.0"
+            max="4.0"
+            step="0.05"
+            class="field-input mono"
+          />
+        </label>
+        <div class="flex items-center justify-between gap-2 pt-1">
+          <button type="button" id="btn-reset-profile" class="btn btn-compact">
+            Reset
+          </button>
+          <button type="button" id="btn-apply-profile" class="btn btn-primary btn-compact">
+            Terapkan
+          </button>
+        </div>
+      </div>
+
       <main class="workbench" id="workbench">
+        <!-- Left Rail: HUD + 2-Tab (Evaluasi | Telemetri) -->
         <aside
           class="rail-left flex min-h-0 flex-col overflow-x-hidden overflow-y-auto bg-surface [contain:layout_style]"
           id="rail-left"
-          aria-label="Panel HUD, Ringkasan Penerbangan, dan Telemetri Kursor"
+          aria-label="Panel HUD, Evaluasi, dan Telemetri"
         >
-          <section class="border-b border-border px-2.5 py-2.5">
+          <div class="border-b border-border p-2.5">
             <div
               id="hud-stage"
-              class="hud-stage relative w-full overflow-hidden rounded-xl border border-mist/70 bg-hangar"
+              class="hud-stage-compact relative w-full overflow-hidden rounded-xl bg-hangar"
             >
               <canvas
                 id="hud-canvas"
@@ -179,116 +273,96 @@
                 aria-label="Primary Flight Display"
               ></canvas>
             </div>
-          </section>
+          </div>
 
-          <section class="border-b border-border px-2.5 py-2.5">
-            <h2
-              class="m-0 mb-2 text-center font-display text-[11px] font-bold tracking-[0.08em] uppercase text-hangar"
+          <!-- 2-Tab Switch -->
+          <div class="border-b border-border px-2.5 py-2">
+            <div
+              class="grid grid-cols-2 gap-0.5 rounded-full border border-border bg-surface-muted p-0.5"
+              role="tablist"
+              aria-label="Panel Kiri"
             >
-              Ringkasan Penerbangan
-            </h2>
-            <div class="grid grid-cols-3 gap-1.5">
-              <div
-                class="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-canvas px-2 py-1.5 text-center"
+              <button
+                type="button"
+                class="seg-btn seg-btn-compact active"
+                role="tab"
+                aria-selected="true"
+                data-rail-tab="eval"
               >
-                <span
-                  class="w-full truncate font-display text-[10px] font-bold tracking-[0.04em] uppercase text-hangar"
-                  >Durasi</span
-                >
-                <strong
-                  id="sum-dur"
-                  class="mono w-full truncate text-[12px] leading-tight font-semibold text-hangar"
-                  >--</strong
-                >
-              </div>
-              <div
-                class="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-canvas px-2 py-1.5 text-center"
+                Evaluasi
+              </button>
+              <button
+                type="button"
+                class="seg-btn seg-btn-compact"
+                role="tab"
+                aria-selected="false"
+                data-rail-tab="telem"
               >
-                <span
-                  class="w-full truncate font-display text-[10px] font-bold tracking-[0.04em] uppercase text-hangar"
-                  >Jarak</span
-                >
-                <strong
-                  id="sum-dist"
-                  class="mono w-full truncate text-[12px] leading-tight font-semibold text-hangar"
-                  >--</strong
-                >
-              </div>
-              <div
-                class="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-canvas px-2 py-1.5 text-center"
-              >
-                <span
-                  class="w-full truncate font-display text-[10px] font-bold tracking-[0.04em] uppercase text-hangar"
-                  >Max Alt</span
-                >
-                <strong
-                  id="sum-max-alt"
-                  class="mono w-full truncate text-[12px] leading-tight font-semibold text-hangar"
-                  >--</strong
-                >
-              </div>
-              <div
-                class="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-canvas px-2 py-1.5 text-center"
-              >
-                <span
-                  class="w-full truncate font-display text-[10px] font-bold tracking-[0.04em] uppercase text-hangar"
-                  >Max GS</span
-                >
-                <strong
-                  id="sum-max-gs"
-                  class="mono w-full truncate text-[12px] leading-tight font-semibold text-hangar"
-                  >--</strong
-                >
-              </div>
-              <div
-                class="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-canvas px-2 py-1.5 text-center"
-              >
-                <span
-                  class="w-full truncate font-display text-[10px] font-bold tracking-[0.04em] uppercase text-hangar"
-                  >Min Batt</span
-                >
-                <strong
-                  id="sum-min-batt"
-                  class="mono w-full truncate text-[12px] leading-tight font-semibold text-hangar"
-                  >--</strong
-                >
-              </div>
-              <div
-                class="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-warn-bg px-2 py-1.5 text-center"
-              >
-                <span
-                  class="w-full truncate font-display text-[10px] font-bold tracking-[0.04em] uppercase text-warn"
-                  >Release</span
-                >
-                <strong
-                  id="sum-release"
-                  class="mono w-full truncate text-[12px] leading-tight font-semibold text-warn"
-                  >0</strong
-                >
+                Telemetri
+              </button>
+            </div>
+          </div>
+
+          <!-- Tab: Evaluasi -->
+          <div id="rail-pane-eval" class="flex min-h-0 flex-1 flex-col gap-3 p-2.5">
+            <!-- Single flat Hangar summary plate (ESPYRO Base identity tile) -->
+            <div class="rounded-xl bg-hangar px-3 py-2.5 text-white">
+              <div class="grid grid-cols-2 gap-x-3 gap-y-2">
+                <div class="flex flex-col">
+                  <span class="text-[10px] font-medium text-white/60">Durasi</span>
+                  <strong id="sum-dur" class="mono text-[14px] font-bold leading-tight text-white"
+                    >--</strong
+                  >
+                </div>
+                <div class="flex flex-col">
+                  <span class="text-[10px] font-medium text-white/60">Jarak</span>
+                  <strong id="sum-dist" class="mono text-[14px] font-bold leading-tight text-white"
+                    >--</strong
+                  >
+                </div>
+                <div class="flex flex-col">
+                  <span class="text-[10px] font-medium text-white/60">Alt Maks</span>
+                  <strong
+                    id="sum-max-alt"
+                    class="mono text-[14px] font-bold leading-tight text-white"
+                    >--</strong
+                  >
+                </div>
+                <div class="flex flex-col">
+                  <span class="text-[10px] font-medium text-white/60">Release</span>
+                  <strong
+                    id="sum-release"
+                    class="mono text-[14px] font-bold leading-tight text-white"
+                    >0</strong
+                  >
+                </div>
               </div>
             </div>
-          </section>
 
-          <section class="px-2.5 py-2.5">
-            <h2
-              class="m-0 mb-2 text-center font-display text-[11px] font-bold tracking-[0.08em] uppercase text-hangar"
-            >
-              Posisi Kursor
-            </h2>
-            <div class="grid grid-cols-3 gap-1.5">
-              <div
-                class="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-canvas px-2 py-1.5 text-center"
-              >
-                <span
-                  class="w-full truncate font-display text-[10px] font-bold tracking-[0.04em] uppercase text-hangar"
-                  >Mode</span
-                >
-                <strong
-                  id="cur-mode"
-                  class="mono w-full truncate text-[12px] leading-tight font-semibold text-hangar"
-                  >--</strong
-                >
+            <!-- 5 Flat Evaluation Topic Rows (Single source of truth) -->
+            <section class="flex flex-col">
+              <div class="mb-1 flex items-center justify-between px-1">
+                <h2 class="m-0 font-display text-[11px] font-bold text-hangar">
+                  Topik Analisa
+                </h2>
+                <span id="eval-profile-meta" class="mono text-[10px] text-ink-subtle"></span>
               </div>
+              <div id="topic-list" class="flex flex-col gap-0.5"></div>
+            </section>
+
+            <!-- Custom Presets (shown only when non-empty) -->
+            <section id="custom-presets-section" class="hidden flex flex-col">
+              <h2 class="m-0 mb-1 px-1 font-display text-[11px] font-bold text-hangar">
+                Preset Tersimpan
+              </h2>
+              <div id="custom-preset-list" class="flex flex-col gap-0.5"></div>
+            </section>
+          </div>
+
+          <!-- Tab: Telemetri (Matches Live Monitor index.html 3x5 grid) -->
+          <div id="rail-pane-telem" class="hidden flex min-h-0 flex-1 flex-col gap-1.5 px-2.5 py-2.5">
+            <div class="grid grid-cols-3 gap-1.5">
+              <!-- Baris 1: Baterai (V) | Arus (A) | Status GPS -->
               <div
                 class="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-canvas px-2 py-1.5 text-center"
               >
@@ -297,9 +371,14 @@
                   >Baterai</span
                 >
                 <strong
-                  id="cur-batt"
-                  class="mono w-full truncate text-[12px] leading-tight font-semibold text-hangar"
+                  id="cur-batt-v"
+                  class="mono w-full truncate text-[13px] leading-tight font-semibold text-hangar"
                   >--</strong
+                >
+                <span
+                  id="cur-batt-pct"
+                  class="mono w-full truncate text-[10px] leading-tight text-ink-subtle"
+                  >--%</span
                 >
               </div>
               <div
@@ -307,15 +386,39 @@
               >
                 <span
                   class="w-full truncate font-display text-[10px] font-bold tracking-[0.04em] uppercase text-hangar"
-                  >GPS</span
+                  >Arus</span
                 >
                 <strong
-                  id="cur-gps"
-                  class="mono w-full truncate text-[12px] leading-tight font-semibold text-hangar"
+                  id="cur-batt-a"
+                  class="mono w-full truncate text-[13px] leading-tight font-semibold text-hangar"
                   >--</strong
+                >
+                <span
+                  id="cur-batt-mah"
+                  class="mono w-full truncate text-[10px] leading-tight text-ink-subtle"
+                  >-- mAh</span
+                >
+              </div>
+              <div
+                class="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-canvas px-2 py-1.5 text-center"
+              >
+                <span
+                  class="w-full truncate font-display text-[10px] font-bold tracking-[0.04em] uppercase text-hangar"
+                  >Status GPS</span
+                >
+                <strong
+                  id="cur-gps-fix"
+                  class="mono w-full truncate text-[13px] leading-tight font-semibold text-hangar"
+                  >No GPS</strong
+                >
+                <span
+                  id="cur-gps-sat"
+                  class="mono w-full truncate text-[10px] leading-tight text-ink-subtle"
+                  >0 sat</span
                 >
               </div>
 
+              <!-- Baris 2: AS | GS | Altitude -->
               <div
                 class="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-canvas px-2 py-1.5 text-center"
               >
@@ -325,7 +428,7 @@
                 >
                 <strong
                   id="cur-as"
-                  class="mono w-full truncate text-[12px] leading-tight font-semibold text-hangar"
+                  class="mono w-full truncate text-[13px] leading-tight font-semibold text-hangar"
                   >--</strong
                 >
               </div>
@@ -338,7 +441,7 @@
                 >
                 <strong
                   id="cur-gs"
-                  class="mono w-full truncate text-[12px] leading-tight font-semibold text-hangar"
+                  class="mono w-full truncate text-[13px] leading-tight font-semibold text-hangar"
                   >--</strong
                 >
               </div>
@@ -351,11 +454,12 @@
                 >
                 <strong
                   id="cur-alt"
-                  class="mono w-full truncate text-[12px] leading-tight font-semibold text-hangar"
+                  class="mono w-full truncate text-[13px] leading-tight font-semibold text-hangar"
                   >--</strong
                 >
               </div>
 
+              <!-- Baris 3: Roll | Pitch | Yaw -->
               <div
                 class="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-canvas px-2 py-1.5 text-center"
               >
@@ -365,7 +469,7 @@
                 >
                 <strong
                   id="cur-roll"
-                  class="mono w-full truncate text-[12px] leading-tight font-semibold text-hangar"
+                  class="mono w-full truncate text-[13px] leading-tight font-semibold text-hangar"
                   >--</strong
                 >
               </div>
@@ -378,7 +482,7 @@
                 >
                 <strong
                   id="cur-pitch"
-                  class="mono w-full truncate text-[12px] leading-tight font-semibold text-hangar"
+                  class="mono w-full truncate text-[13px] leading-tight font-semibold text-hangar"
                   >--</strong
                 >
               </div>
@@ -391,21 +495,111 @@
                 >
                 <strong
                   id="cur-yaw"
-                  class="mono w-full truncate text-[12px] leading-tight font-semibold text-hangar"
+                  class="mono w-full truncate text-[13px] leading-tight font-semibold text-hangar"
                   >--</strong
                 >
               </div>
 
+              <!-- Baris 4: Jarak Home | Jarak WP | WP Tujuan -->
               <div
                 class="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-canvas px-2 py-1.5 text-center"
               >
                 <span
                   class="w-full truncate font-display text-[10px] font-bold tracking-[0.04em] uppercase text-hangar"
-                  >WP</span
+                  >Jarak Home</span
+                >
+                <strong
+                  id="cur-home"
+                  class="mono w-full truncate text-[13px] leading-tight font-semibold text-hangar"
+                  >--</strong
+                >
+              </div>
+              <div
+                class="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-canvas px-2 py-1.5 text-center"
+              >
+                <span
+                  class="w-full truncate font-display text-[10px] font-bold tracking-[0.04em] uppercase text-hangar"
+                  >Jarak WP</span
+                >
+                <strong
+                  id="cur-wp-dist"
+                  class="mono w-full truncate text-[13px] leading-tight font-semibold text-hangar"
+                  >--</strong
+                >
+              </div>
+              <div
+                class="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-canvas px-2 py-1.5 text-center"
+              >
+                <span
+                  class="w-full truncate font-display text-[10px] font-bold tracking-[0.04em] uppercase text-hangar"
+                  >WP Tujuan</span
                 >
                 <strong
                   id="cur-wp"
-                  class="mono w-full truncate text-[12px] leading-tight font-semibold text-hangar"
+                  class="mono w-full truncate text-[13px] leading-tight font-semibold text-hangar"
+                  >--</strong
+                >
+              </div>
+
+              <!-- Baris 5: Dist Traveled | Time in Air | Sinyal -->
+              <div
+                class="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-canvas px-2 py-1.5 text-center"
+              >
+                <span
+                  class="w-full truncate font-display text-[10px] font-bold tracking-[0.04em] uppercase text-hangar"
+                  >Dist Traveled</span
+                >
+                <strong
+                  id="cur-dist-traveled"
+                  class="mono w-full truncate text-[13px] leading-tight font-semibold text-hangar"
+                  >--</strong
+                >
+              </div>
+              <div
+                class="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-canvas px-2 py-1.5 text-center"
+              >
+                <span
+                  class="w-full truncate font-display text-[10px] font-bold tracking-[0.04em] uppercase text-hangar"
+                  >Time in Air</span
+                >
+                <strong
+                  id="cur-time-air"
+                  class="mono w-full truncate text-[13px] leading-tight font-semibold text-hangar"
+                  >00:00</strong
+                >
+              </div>
+              <div
+                class="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-canvas px-2 py-1.5 text-center"
+              >
+                <span
+                  class="w-full truncate font-display text-[10px] font-bold tracking-[0.04em] uppercase text-hangar"
+                  >Sinyal</span
+                >
+                <strong
+                  id="cur-signal"
+                  class="mono w-full truncate text-[13px] leading-tight font-semibold text-hangar"
+                  >--</strong
+                >
+                <span
+                  id="cur-signal-src"
+                  class="w-full truncate text-[10px] leading-tight text-ink-subtle"
+                  >No RSSI</span
+                >
+              </div>
+            </div>
+
+            <!-- Baris tambahan khusus log/dropping: Mode | Servo 8 -->
+            <div class="grid grid-cols-2 gap-1.5">
+              <div
+                class="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-canvas px-2 py-1.5 text-center"
+              >
+                <span
+                  class="w-full truncate font-display text-[10px] font-bold tracking-[0.04em] uppercase text-hangar"
+                  >Mode</span
+                >
+                <strong
+                  id="cur-mode"
+                  class="mono w-full truncate text-[13px] leading-tight font-semibold text-hangar"
                   >--</strong
                 >
               </div>
@@ -418,25 +612,12 @@
                 >
                 <strong
                   id="cur-servo"
-                  class="mono w-full truncate text-[12px] leading-tight font-semibold text-hangar"
-                  >--</strong
-                >
-              </div>
-              <div
-                class="flex min-w-0 flex-col items-center gap-0.5 rounded-xl border border-border bg-canvas px-2 py-1.5 text-center"
-              >
-                <span
-                  class="w-full truncate font-display text-[10px] font-bold tracking-[0.04em] uppercase text-hangar"
-                  >Jarak Home</span
-                >
-                <strong
-                  id="cur-home"
-                  class="mono w-full truncate text-[12px] leading-tight font-semibold text-hangar"
+                  class="mono w-full truncate text-[13px] leading-tight font-semibold text-hangar"
                   >--</strong
                 >
               </div>
             </div>
-          </section>
+          </div>
         </aside>
 
         <div
@@ -448,202 +629,343 @@
           title="Geser untuk mengubah lebar panel kiri (klik ganda untuk reset)"
         ></div>
 
-        <div class="relative flex min-h-0 min-w-0 flex-col bg-canvas">
-          <div
-            id="log-loading-overlay"
-            class="hidden absolute inset-0 z-20 flex items-center justify-center bg-canvas/85"
-            role="status"
-            aria-live="polite"
-          >
+        <!-- Right Area: (3D + Chart) + Optional Docked Right Parameter Drawer -->
+        <div class="flex min-h-0 min-w-0 flex-1 bg-canvas">
+          <div class="relative flex min-h-0 min-w-0 flex-1 flex-col">
             <div
-              class="flex max-w-xs flex-col items-center gap-2.5 rounded-2xl border border-border-strong bg-surface px-6 py-5 text-center shadow-lg"
-            >
-              <svg
-                class="h-8 w-8 animate-spin text-marine"
-                viewBox="0 0 24 24"
-                fill="none"
-                aria-hidden="true"
-              >
-                <circle
-                  cx="12"
-                  cy="12"
-                  r="10"
-                  stroke="currentColor"
-                  stroke-width="3"
-                  stroke-opacity="0.2"
-                />
-                <path
-                  d="M22 12a10 10 0 0 1-10 10"
-                  stroke="currentColor"
-                  stroke-width="3"
-                  stroke-linecap="round"
-                />
-              </svg>
-              <strong
-                id="log-loading-title"
-                class="font-display text-[13px] font-bold text-hangar"
-                >Memuat file log .tlog...</strong
-              >
-              <span
-                id="log-loading-detail"
-                class="mono text-[11px] leading-snug text-ink-muted"
-                >Memparsing paket MAVLink, mohon tunggu...</span
-              >
-            </div>
-          </div>
-
-          <section
-            class="relative min-h-[220px] flex-1 bg-canvas"
-            aria-label="Visualisasi 3D Replay Penerbangan"
-          >
-            <div id="viewport" class="h-full w-full"></div>
-
-            <div
-              id="messages-popup"
-              class="messages-popup hidden"
-              role="dialog"
-              aria-label="Messages Log"
+              id="log-loading-overlay"
+              class="hidden absolute inset-0 z-20 flex items-center justify-center bg-canvas/85"
+              role="status"
+              aria-live="polite"
             >
               <div
-                class="flex items-center justify-between gap-2 border-b border-border bg-canvas px-3 py-2"
+                class="flex max-w-xs flex-col items-center gap-2.5 rounded-2xl border border-border-strong bg-surface px-6 py-5 text-center shadow-lg"
               >
-                <h2
-                  class="m-0 font-display text-[11px] font-bold tracking-[0.06em] uppercase text-hangar"
+                <svg
+                  class="h-7 w-7 animate-spin text-marine"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  aria-hidden="true"
                 >
-                  Messages (Klik → Lompat)
-                </h2>
-                <button
-                  type="button"
-                  id="btn-close-messages"
-                  class="btn btn-icon btn-icon-sm"
-                  aria-label="Tutup pop-up Messages"
-                  title="Tutup (Esc)"
-                >
-                  <svg
-                    width="13"
-                    height="13"
-                    viewBox="0 0 24 24"
-                    fill="none"
+                  <circle
+                    cx="12"
+                    cy="12"
+                    r="10"
                     stroke="currentColor"
-                    stroke-width="2"
+                    stroke-width="3"
+                    stroke-opacity="0.2"
+                  />
+                  <path
+                    d="M22 12a10 10 0 0 1-10 10"
+                    stroke="currentColor"
+                    stroke-width="3"
                     stroke-linecap="round"
-                    stroke-linejoin="round"
-                    aria-hidden="true"
-                  >
-                    <line x1="18" y1="6" x2="6" y2="18" />
-                    <line x1="6" y1="6" x2="18" y2="18" />
-                  </svg>
-                </button>
+                  />
+                </svg>
+                <strong id="log-loading-title" class="font-display text-[13px] font-bold text-hangar"
+                  >Memuat file log...</strong
+                >
+                <span id="log-loading-detail" class="mono text-[11px] leading-snug text-ink-muted"
+                  >Memparsing data penerbangan...</span
+                >
               </div>
-              <div
-                id="status-log"
-                class="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-3 py-2.5 font-mono text-[11px] tabular-nums"
-              >
-                <div class="log-empty">
-                  Belum ada pesan STATUSTEXT pada log ini.
+            </div>
+
+            <!-- 3D Replay Viewport -->
+            <section
+              class="relative min-h-[200px] flex-1 bg-canvas"
+              aria-label="Visualisasi 3D Replay Penerbangan"
+            >
+              <div id="viewport" class="h-full w-full"></div>
+
+              <!-- Camera & Map controls relocated cleanly onto the viewport -->
+              <div id="viewport-controls" class="viewport-controls" aria-label="Kontrol Kamera dan Peta">
+                <div class="inline-flex items-center gap-0.5" role="group" aria-label="Mode Kamera">
+                  <button type="button" class="seg-btn seg-btn-compact active" data-cam="follow">
+                    Follow
+                  </button>
+                  <button type="button" class="seg-btn seg-btn-compact" data-cam="chase">
+                    Chase
+                  </button>
+                  <button type="button" class="seg-btn seg-btn-compact" data-cam="top">
+                    Top
+                  </button>
+                </div>
+                <span class="h-3.5 w-px bg-border" aria-hidden="true"></span>
+                <div class="inline-flex items-center gap-0.5" role="group" aria-label="Lapisan Peta">
+                  <button type="button" class="seg-btn seg-btn-compact active" data-map="satellite">
+                    Satelit
+                  </button>
+                  <button type="button" class="seg-btn seg-btn-compact" data-map="osm">
+                    OSM
+                  </button>
+                  <button type="button" class="seg-btn seg-btn-compact" data-map="grid">
+                    Grid
+                  </button>
                 </div>
               </div>
-            </div>
 
-            <div
-              class="pointer-events-none absolute bottom-2.5 left-2.5 inline-flex flex-wrap items-center gap-2.5 rounded-full border border-border bg-surface px-3 py-1 text-[11px] font-medium text-ink-muted shadow-sm"
-              aria-label="Legenda penanda 3D"
-            >
-              <span
-                id="mode-legend-items"
-                class="inline-flex flex-wrap items-center gap-2.5"
-              ></span>
-              <span class="inline-flex items-center gap-1.5 whitespace-nowrap"
-                ><i
-                  class="inline-block h-2 w-2 rounded-full"
-                  style="background: #d29922"
-                ></i
-                >Impact / Prediksi</span
+              <!-- Messages Pop-up -->
+              <div
+                id="messages-popup"
+                class="messages-popup hidden"
+                role="dialog"
+                aria-label="Pesan Log"
               >
-              <span class="inline-flex items-center gap-1.5 whitespace-nowrap"
-                ><i
-                  class="inline-block h-2 w-2 rounded-full"
-                  style="background: #e5534b"
-                ></i
-                >Target Drop</span
+                <div
+                  class="flex items-center justify-between gap-2 border-b border-border bg-canvas px-3 py-2"
+                >
+                  <h2 class="m-0 font-display text-[11px] font-bold text-hangar">
+                    Pesan Log (Klik Lompat)
+                  </h2>
+                  <button
+                    type="button"
+                    id="btn-close-messages"
+                    class="btn btn-icon btn-icon-sm"
+                    aria-label="Tutup pesan"
+                  >
+                    <svg
+                      width="13"
+                      height="13"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <line x1="18" y1="6" x2="6" y2="18" />
+                      <line x1="6" y1="6" x2="18" y2="18" />
+                    </svg>
+                  </button>
+                </div>
+                <div
+                  id="status-log"
+                  class="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-3 py-2.5 font-mono text-[11px] tabular-nums"
+                >
+                  <div class="log-empty">Belum ada pesan STATUSTEXT / MSG.</div>
+                </div>
+              </div>
+
+              <div
+                id="map-attrib"
+                class="pointer-events-none absolute right-2.5 bottom-2.5 rounded-full border border-border bg-surface px-2.5 py-0.5 text-[10px] text-ink-subtle"
               >
-            </div>
+                © Esri World Imagery
+              </div>
+            </section>
 
-            <div
-              id="map-attrib"
-              class="pointer-events-none absolute right-2.5 bottom-2.5 rounded-full border border-border bg-surface px-2.5 py-1 text-[10px] text-ink-subtle shadow-sm"
+            <!-- Bottom Chart + Playback (Calm single-row header) -->
+            <section
+              class="flex min-h-[268px] max-h-[380px] shrink-0 flex-col border-t border-border-strong bg-surface"
+              aria-label="Grafik Evaluasi dan Kontrol Replay"
             >
-              © Esri World Imagery
-            </div>
-          </section>
+              <div
+                class="flex min-h-[40px] flex-wrap items-center justify-between gap-2 border-b border-border bg-surface px-3 py-1.5"
+              >
+                <div class="flex min-w-0 flex-wrap items-center gap-2.5">
+                  <div class="inline-flex items-center gap-1">
+                    <strong
+                      id="active-topic-title"
+                      class="font-display text-[12px] font-bold whitespace-nowrap text-hangar"
+                      >Evaluasi Dropping</strong
+                    >
+                    <span
+                      id="topic-info-icon"
+                      class="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full text-ink-subtle hover:bg-surface-muted hover:text-hangar"
+                      title="Cek momen rilis dan kestabilan penerbangan."
+                      aria-label="Panduan topik aktif"
+                    >
+                      <svg
+                        width="12"
+                        height="12"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <circle cx="12" cy="12" r="10" />
+                        <line x1="12" y1="16" x2="12" y2="12" />
+                        <line x1="12" y1="8" x2="12.01" y2="8" />
+                      </svg>
+                    </span>
+                  </div>
+                  <div
+                    id="chart-legend"
+                    class="inline-flex flex-wrap items-center gap-2"
+                    aria-label="Legenda interaktif grafik"
+                  ></div>
+                </div>
 
-          <section
-            class="flex min-h-[240px] max-h-[340px] shrink-0 flex-col border-t-2 border-border-strong bg-surface"
-            aria-label="Grafik Evaluasi dan Kontrol Replay"
-          >
-            <div
-              class="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-canvas px-3 py-1.5"
-            >
-              <div class="flex flex-wrap items-center gap-2">
+                <div class="flex items-center gap-1.5">
+                  <select
+                    id="moment-select"
+                    class="compact-select hidden"
+                    aria-label="Lompat ke momen penting"
+                  >
+                    <option value="">Lompat momen...</option>
+                  </select>
+
+                  <button
+                    type="button"
+                    id="btn-reset-zoom"
+                    class="btn btn-compact hidden py-0.5 text-[11px]"
+                    title="Kembalikan rentang grafik ke seluruh durasi"
+                  >
+                    Reset Zoom
+                  </button>
+
+                  <a
+                    id="ardupilot-docs-link"
+                    href="https://ardupilot.org/plane/docs/common-diagnosing-problems-using-logs.html"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="btn btn-icon btn-icon-sm no-underline"
+                    title="Buka Dokumentasi ArduPilot"
+                    aria-label="Buka Dokumentasi ArduPilot"
+                  >
+                    <svg
+                      width="13"
+                      height="13"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                      <polyline points="15 3 21 3 21 9" />
+                      <line x1="10" y1="14" x2="21" y2="3" />
+                    </svg>
+                  </a>
+
+                  <button
+                    type="button"
+                    id="btn-open-picker"
+                    class="btn btn-compact py-0.5 text-[11px]"
+                    aria-pressed="false"
+                    aria-controls="param-picker-drawer"
+                    title="Tambah atau atur parameter grafik"
+                  >
+                    <svg
+                      width="11"
+                      height="11"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.4"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <line x1="12" y1="5" x2="12" y2="19" />
+                      <line x1="5" y1="12" x2="19" y2="12" />
+                    </svg>
+                    <span>Parameter</span>
+                  </button>
+                </div>
+              </div>
+
+              <div id="chart-wrap" class="relative min-h-[175px] flex-1 bg-surface">
+                <canvas id="log-chart" class="block h-full w-full cursor-crosshair"></canvas>
+                <div
+                  id="chart-empty"
+                  class="pointer-events-none absolute inset-0 flex items-center justify-center bg-surface/95 px-4 text-center text-[12px] text-ink-muted"
+                >
+                  Klik <strong class="mx-1 text-hangar">Upload Log</strong> di bagian atas untuk membuka file <code class="mx-0.5 font-mono text-hangar">.tlog</code> atau <code class="mx-0.5 font-mono text-hangar">.bin</code>.
+                </div>
+              </div>
+
+              <div
+                class="flex flex-wrap items-center gap-2.5 border-t border-border bg-canvas px-3 py-2"
+              >
+                <button
+                  type="button"
+                  id="btn-play-pause"
+                  class="btn btn-primary btn-compact min-w-[74px]"
+                  disabled
+                >
+                  <span id="play-pause-label">Play</span>
+                </button>
+
+                <span
+                  id="time-readout"
+                  class="mono min-w-[116px] text-[12px] font-semibold text-hangar"
+                  >00:00.0 / 00:00.0</span
+                >
+
+                <div class="relative flex min-w-[140px] flex-1 items-center py-1">
+                  <div
+                    id="scrubber-zoom-band"
+                    class="hidden pointer-events-none absolute top-1/2 h-3 -translate-y-1/2 rounded-full border border-marine/45 bg-info-bg/75"
+                  ></div>
+                  <div
+                    id="scrubber-markers"
+                    class="pointer-events-none absolute inset-x-0 top-0 bottom-0"
+                  ></div>
+                  <input
+                    id="scrubber"
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="0.05"
+                    value="0"
+                    disabled
+                    aria-label="Timeline replay log"
+                    class="log-scrubber relative z-[1] w-full"
+                  />
+                </div>
+
                 <div
                   class="inline-flex items-center gap-0.5 rounded-full border border-border bg-surface-muted p-0.5"
                   role="group"
-                  aria-label="Preset Grafik"
+                  aria-label="Kecepatan Playback"
                 >
-                  <button
-                    type="button"
-                    class="seg-btn seg-btn-compact active"
-                    data-preset="flight"
-                  >
-                    Flight &amp; Speed
+                  <button type="button" class="seg-btn seg-btn-compact" data-speed="0.5">
+                    0.5x
                   </button>
-                  <button
-                    type="button"
-                    class="seg-btn seg-btn-compact"
-                    data-preset="attitude"
-                  >
-                    Attitude
+                  <button type="button" class="seg-btn seg-btn-compact active" data-speed="1">
+                    1x
                   </button>
-                  <button
-                    type="button"
-                    class="seg-btn seg-btn-compact"
-                    data-preset="power"
-                  >
-                    Power
+                  <button type="button" class="seg-btn seg-btn-compact" data-speed="2">
+                    2x
                   </button>
-                  <button
-                    type="button"
-                    class="seg-btn seg-btn-compact"
-                    data-preset="gps"
-                  >
-                    GPS &amp; Signal
-                  </button>
-                  <button
-                    type="button"
-                    class="seg-btn seg-btn-compact"
-                    data-preset="dropping"
-                  >
-                    Dropping
+                  <button type="button" class="seg-btn seg-btn-compact" data-speed="4">
+                    4x
                   </button>
                 </div>
-
-                <div
-                  id="chart-legend"
-                  class="inline-flex flex-wrap items-center gap-2.5 text-[11px] font-medium text-ink-muted"
-                ></div>
               </div>
+            </section>
+          </div>
 
-              <a
-                id="ardupilot-docs-link"
-                href="https://ardupilot.org/plane/docs/common-diagnosing-problems-using-logs.html"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2.5 py-0.5 text-[11px] font-semibold text-marine no-underline transition-colors hover:bg-info-bg"
+          <!-- Docked Right Parameter Drawer (Zero nested cards, zero obstruction of 3D view) -->
+          <aside
+            id="param-picker-drawer"
+            class="param-picker-drawer hidden"
+            aria-label="Parameter Grafik"
+          >
+            <div
+              class="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border px-3"
+            >
+              <h2 class="m-0 font-display text-[12px] font-bold text-hangar">
+                Parameter Grafik
+              </h2>
+              <button
+                type="button"
+                id="btn-close-picker"
+                class="btn btn-icon btn-icon-sm"
+                aria-label="Tutup panel parameter"
+                title="Tutup (Esc)"
               >
-                <span id="ardupilot-docs-label">Docs: Flight Logs</span>
                 <svg
-                  width="11"
-                  height="11"
+                  width="13"
+                  height="13"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
@@ -652,102 +974,62 @@
                   stroke-linejoin="round"
                   aria-hidden="true"
                 >
-                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-                  <polyline points="15 3 21 3 21 9" />
-                  <line x1="10" y1="14" x2="21" y2="3" />
+                  <line x1="18" y1="6" x2="6" y2="18" />
+                  <line x1="6" y1="6" x2="18" y2="18" />
                 </svg>
-              </a>
+              </button>
             </div>
 
-            <div id="chart-wrap" class="relative min-h-[135px] flex-1 bg-surface">
-              <canvas id="log-chart" class="block h-full w-full cursor-crosshair"></canvas>
-              <div
-                id="chart-empty"
-                class="pointer-events-none absolute inset-0 flex items-center justify-center bg-surface/90 px-4 text-center text-[12px] text-ink-muted"
-              >
-                Klik <strong class="mx-1 text-hangar">Upload .tlog</strong> di bagian atas untuk membuka file log dan memulai evaluasi.
-              </div>
+            <div class="flex shrink-0 items-center gap-1.5 border-b border-border px-3 py-2">
+              <input
+                id="param-search"
+                type="search"
+                class="field-input flex-1"
+                placeholder="Cari..."
+              />
+              <select
+                id="param-category-select"
+                class="compact-select shrink-0 py-1"
+                aria-label="Filter kategori parameter"
+              ></select>
             </div>
 
             <div
-              class="flex flex-wrap items-center gap-2.5 border-t border-border bg-canvas px-3 py-2"
+              id="param-list"
+              class="flex min-h-0 flex-1 flex-col overflow-y-auto px-3"
+            ></div>
+
+            <div
+              class="flex shrink-0 flex-col gap-1.5 border-t border-border bg-canvas px-3 py-2.5"
             >
-              <button
-                type="button"
-                id="btn-play-pause"
-                class="btn btn-primary btn-compact min-w-[78px]"
-                disabled
-              >
-                <span id="play-pause-label">Play</span>
-              </button>
-
-              <span
-                id="time-readout"
-                class="mono min-w-[110px] text-[12px] font-semibold text-hangar"
-                >00:00.0 / 00:00.0</span
-              >
-
-              <div class="relative flex min-w-[160px] flex-1 items-center py-1">
-                <div
-                  id="scrubber-markers"
-                  class="pointer-events-none absolute inset-x-0 top-0 bottom-0"
-                ></div>
+              <div class="flex items-center gap-1.5">
                 <input
-                  id="scrubber"
-                  type="range"
-                  min="0"
-                  max="100"
-                  step="0.05"
-                  value="0"
-                  disabled
-                  aria-label="Timeline replay log"
-                  class="log-scrubber relative z-[1] w-full"
+                  id="custom-preset-name"
+                  type="text"
+                  class="field-input flex-1"
+                  placeholder="Nama preset baru..."
+                  maxlength="32"
                 />
+                <button
+                  type="button"
+                  id="btn-save-custom-preset"
+                  class="btn btn-primary btn-compact shrink-0"
+                >
+                  Simpan
+                </button>
               </div>
-
-              <div
-                class="inline-flex items-center gap-0.5 rounded-full border border-border bg-surface-muted p-0.5"
-                role="group"
-                aria-label="Kecepatan Playback"
-              >
+              <div class="flex items-center justify-between gap-2">
                 <button
                   type="button"
-                  class="seg-btn seg-btn-compact"
-                  data-speed="0.25"
+                  id="btn-reset-topic-series"
+                  class="border-0 bg-transparent p-0 text-[11px] font-medium text-ink-muted hover:text-hangar"
                 >
-                  0.25x
+                  Reset ke topik aktif
                 </button>
-                <button
-                  type="button"
-                  class="seg-btn seg-btn-compact"
-                  data-speed="0.5"
-                >
-                  0.5x
-                </button>
-                <button
-                  type="button"
-                  class="seg-btn seg-btn-compact active"
-                  data-speed="1"
-                >
-                  1x
-                </button>
-                <button
-                  type="button"
-                  class="seg-btn seg-btn-compact"
-                  data-speed="2"
-                >
-                  2x
-                </button>
-                <button
-                  type="button"
-                  class="seg-btn seg-btn-compact"
-                  data-speed="4"
-                >
-                  4x
-                </button>
+                <span id="picker-feedback" class="hidden text-[11px] font-medium text-danger"></span>
               </div>
             </div>
-          </section>
+          </aside>
         </div>
       </main>
     </div>

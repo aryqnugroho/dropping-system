@@ -58,6 +58,10 @@ def make_empty_state() -> Dict[str, Any]:
         "wind_from_deg": 0.0,
         "wind_speed": 0.0,
         "servo8_pwm": 1100,
+        "servo1_pwm": None,
+        "servo2_pwm": None,
+        "servo3_pwm": None,
+        "servo4_pwm": None,
         "battery_v": None,
         "battery_a": None,
         "battery_pct": -1,
@@ -66,6 +70,15 @@ def make_empty_state() -> Dict[str, Any]:
         "gps_sats": 0,
         "gps_hdop": None,
         "wp_dist_m": None,
+        "nav_roll_deg": None,
+        "nav_pitch_deg": None,
+        "xtrack_error_m": None,
+        "vibe_x": None,
+        "vibe_y": None,
+        "vibe_z": None,
+        "vibe_clip": None,
+        "tecs_sp_dem": None,
+        "tecs_h_dem": None,
         "radio_rssi": None,
         "rc_rssi": None,
         "link_drop_pct": None,
@@ -147,6 +160,12 @@ def apply_mavlink_message(
         state["wind_e"] = -wspd * math.sin(rad)
     elif mtype == "SERVO_OUTPUT_RAW":
         state["servo8_pwm"] = int(msg.servo8_raw)
+        for ch in (1, 2, 3, 4):
+            val = getattr(msg, f"servo{ch}_raw", None)
+            if val is not None:
+                ival = int(val)
+                if 0 < ival < 65535:
+                    state[f"servo{ch}_pwm"] = ival
     elif mtype == "SYS_STATUS":
         vb = int(getattr(msg, "voltage_battery", 65535))
         if 0 < vb < 65535:
@@ -185,6 +204,29 @@ def apply_mavlink_message(
             state["gps_hdop"] = round(eph / 100.0, 2)
     elif mtype == "NAV_CONTROLLER_OUTPUT":
         state["wp_dist_m"] = float(getattr(msg, "wp_dist", 0.0) or 0.0)
+        nav_roll = getattr(msg, "nav_roll", None)
+        if nav_roll is not None:
+            state["nav_roll_deg"] = round(float(nav_roll), 2)
+        nav_pitch = getattr(msg, "nav_pitch", None)
+        if nav_pitch is not None:
+            state["nav_pitch_deg"] = round(float(nav_pitch), 2)
+        xt = getattr(msg, "xtrack_error", None)
+        if xt is not None:
+            state["xtrack_error_m"] = round(float(xt), 2)
+    elif mtype == "VIBRATION":
+        vx = getattr(msg, "vibration_x", None)
+        vy = getattr(msg, "vibration_y", None)
+        vz = getattr(msg, "vibration_z", None)
+        if vx is not None:
+            state["vibe_x"] = round(float(vx), 2)
+        if vy is not None:
+            state["vibe_y"] = round(float(vy), 2)
+        if vz is not None:
+            state["vibe_z"] = round(float(vz), 2)
+        c0 = int(getattr(msg, "clipping_0", 0) or 0)
+        c1 = int(getattr(msg, "clipping_1", 0) or 0)
+        c2 = int(getattr(msg, "clipping_2", 0) or 0)
+        state["vibe_clip"] = c0 + c1 + c2
     elif mtype == "RADIO_STATUS":
         rssi = int(getattr(msg, "rssi", 255))
         if 0 <= rssi < 255:
@@ -235,6 +277,8 @@ class TlogTimeline:
     release_times_s: List[float] = field(default_factory=list)
     release_events: List[Dict[str, Any]] = field(default_factory=list)
     home: Optional[Dict[str, Any]] = None
+    log_format: str = "tlog"
+    waypoints: List[Dict[str, Any]] = field(default_factory=list)
 
 
 def _snapshot(state: Dict[str, Any], t_rel_s: float, texts: List[str]) -> Dict[str, Any]:

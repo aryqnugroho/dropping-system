@@ -25,5 +25,16 @@
   "mission": {
     "targetWpSeq": 5,
     "targetGroundAltRelHomeM": 0.0
+  },
+  "logDiagnostics": {
+    "stallSpeedMs": 13.0,
+    "stallMarginMs": 2.0,
+    "cellCount": 0,
+    "minCellV": 3.7,
+    "warnCellV": 3.8,
+    "maxXtkWarnM": 15.0,
+    "maxAttErrWarnDeg": 12.0,
+    "maxVibeWarnMs2": 30.0,
+    "maxHdopWarn": 2.0
   }
 }

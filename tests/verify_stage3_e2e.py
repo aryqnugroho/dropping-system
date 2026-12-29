@@ -15,6 +15,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 from assets.convert_step import inspect_stl  # noqa: E402
+from bridge.bin_io import load_bin_timeline, load_log_timeline  # noqa: E402
 from bridge.server import BridgeRuntime, build_app, split_e7  # noqa: E402
 from bridge.tlog_io import apply_mavlink_message, load_tlog_timeline, make_empty_state  # noqa: E402
 from model.ref_model import PayloadParams, simulate_drop  # noqa: E402
@@ -282,9 +283,22 @@ def test_extended_telemetry_mavlink_parsing() -> None:
 
     class DummyNav:
         wp_dist = 185.5
+        nav_roll = 14.25
+        nav_pitch = -2.5
+        xtrack_error = 6.75
 
         def get_type(self) -> str:
             return "NAV_CONTROLLER_OUTPUT"
+
+    class DummyServo:
+        servo1_raw = 1480
+        servo2_raw = 1520
+        servo3_raw = 1650
+        servo4_raw = 1505
+        servo8_raw = 1100
+
+        def get_type(self) -> str:
+            return "SERVO_OUTPUT_RAW"
 
     class DummyRadio:
         rssi = 190
@@ -318,6 +332,16 @@ def test_extended_telemetry_mavlink_parsing() -> None:
 
     apply_mavlink_message(state, DummyNav())
     assert state["wp_dist_m"] == pytest.approx(185.5)
+    assert state["nav_roll_deg"] == pytest.approx(14.25)
+    assert state["nav_pitch_deg"] == pytest.approx(-2.5)
+    assert state["xtrack_error_m"] == pytest.approx(6.75)
+
+    apply_mavlink_message(state, DummyServo())
+    assert state["servo1_pwm"] == 1480
+    assert state["servo2_pwm"] == 1520
+    assert state["servo3_pwm"] == 1650
+    assert state["servo4_pwm"] == 1505
+    assert state["servo8_pwm"] == 1100
 
     apply_mavlink_message(state, DummyRadio())
     assert state["radio_rssi"] == 190
@@ -369,6 +393,146 @@ def test_extended_telemetry_mavlink_parsing() -> None:
 
     apply_mavlink_message(empty, DummyInvalidRadio())
     assert empty["radio_rssi"] is None
+
+
+def _build_synthetic_bin(path: Path) -> None:
+    """Bangun file DataFlash .bin sintetis valid untuk menguji bridge/bin_io.py."""
+    import struct
+
+    def df_fmt(mtype: int, name: str, fmt: str, cols: str) -> bytes:
+        py_fmt = "<" + fmt.replace("Q", "Q").replace("L", "i").replace("Z", "64s").replace("n", "4s").replace("N", "16s")
+        # Map DataFlash format characters to struct size
+        size_map = {"B": 1, "b": 1, "H": 2, "h": 2, "I": 4, "i": 4, "L": 4, "f": 4, "Q": 8, "Z": 64, "n": 4, "N": 16}
+        length = 3 + sum(size_map[ch] for ch in fmt)
+        return (
+            b"\xa3\x95\x80"
+            + struct.pack(
+                "<BB4s16s64s",
+                mtype,
+                length,
+                name.encode("ascii"),
+                fmt.encode("ascii"),
+                cols.encode("ascii"),
+            )
+        )
+
+    def df_pkt(mtype: int, st_fmt: str, *vals) -> bytes:
+        return b"\xa3\x95" + bytes([mtype]) + struct.pack("<" + st_fmt, *vals)
+
+    chunks = [
+        # FMT self-definition + message schemas
+        df_fmt(0x80, "FMT", "BBnNZ", "Type,Length,Name,Format,Columns"),
+        df_fmt(1, "ORGN", "QBLLf", "TimeUS,Type,Lat,Lng,Alt"),
+        df_fmt(2, "CMD", "QHHHLLf", "TimeUS,CTot,CNum,CId,Lat,Lng,Alt"),
+        df_fmt(3, "MODE", "QBB", "TimeUS,Mode,ModeNum"),
+        df_fmt(4, "EV", "QB", "TimeUS,Id"),
+        df_fmt(5, "POS", "QLLfff", "TimeUS,Lat,Lng,Alt,RelHomeAlt,RelOriginAlt"),
+        df_fmt(6, "GPS", "QBBBffLLf", "TimeUS,I,Status,NSats,HDop,Spd,Lat,Lng,Alt"),
+        df_fmt(7, "ATT", "Qfffff", "TimeUS,DesRoll,Roll,DesPitch,Pitch,Yaw"),
+        df_fmt(8, "ARSP", "QBf", "TimeUS,I,Airspeed"),
+        df_fmt(9, "CTUN", "Qff", "TimeUS,ThO,As"),
+        df_fmt(10, "NTUN", "Qff", "TimeUS,WpDist,XT"),
+        df_fmt(11, "BAT", "QBfff", "TimeUS,Inst,Volt,Curr,CurrTot"),
+        df_fmt(12, "RCOU", "QHHHHH", "TimeUS,C1,C2,C3,C4,C8"),
+        df_fmt(13, "VIBE", "QBfffI", "TimeUS,IMU,VibeX,VibeY,VibeZ,Clip"),
+        df_fmt(14, "MSG", "QZ", "TimeUS,Message"),
+        df_fmt(15, "TECS", "Qff", "TimeUS,hdem,spdem"),
+        # Data records
+        df_pkt(1, "QBii f".replace(" ", ""), 1_000_000, 0, -76181431, 1128460063, 15.0),
+        df_pkt(2, "QHHHiif", 1_050_000, 2, 0, 16, -76181431, 1128460063, 15.0),
+        df_pkt(2, "QHHHiif", 1_060_000, 2, 1, 16, -76185007, 1128459299, 60.0),
+        df_pkt(3, "QBB", 1_100_000, 10, 10),  # AUTO
+        df_pkt(4, "QB", 1_100_000, 10),       # Armed
+        df_pkt(6, "QBBBffiif", 1_200_000, 0, 3, 14, 0.9, 18.5, -76181431, 1128460063, 75.0),
+        df_pkt(5, "Qiifff", 1_200_000, -76181431, 1128460063, 75.0, 60.0, 60.0),
+        df_pkt(7, "Qfffff", 1_200_000, 10.0, 8.5, 2.0, 1.5, 90.0),
+        df_pkt(8, "QBf", 1_200_000, 0, 17.2),
+        df_pkt(9, "Qff", 1_200_000, 0.62, 17.2),
+        df_pkt(10, "Qff", 1_200_000, 250.0, 4.25),
+        df_pkt(11, "QBfff", 1_200_000, 0, 23.4, 18.5, 420.0),
+        df_pkt(12, "QHHHHH", 1_200_000, 1490, 1510, 1680, 1500, 1100),
+        df_pkt(13, "QBfffI", 1_200_000, 0, 12.5, 14.0, 32.5, 0),
+        df_pkt(15, "Qff", 1_200_000, 60.0, 18.0),
+        # Snapshot frame after all 1.2s sensors populated
+        df_pkt(5, "Qiifff", 1_500_000, -76182000, 1128460000, 75.0, 60.0, 60.0),
+        # Release event 3s later
+        df_pkt(5, "Qiifff", 4_200_000, -76185007, 1128459299, 75.0, 60.0, 60.0),
+        df_pkt(12, "QHHHHH", 4_200_000, 1500, 1500, 1680, 1500, 1900),
+        df_pkt(14, "Q64s", 4_200_000, b"DROP: RELEASE!"),
+    ]
+    path.write_bytes(b"".join(chunks))
+
+
+def test_bin_parser_and_upload_endpoint(tmp_path: Path) -> None:
+    """Verifikasi load_bin_timeline (.bin DataFlash) dan POST /api/upload_log menerima .bin."""
+    import math
+
+    bin_file = tmp_path / "flight_test.bin"
+    _build_synthetic_bin(bin_file)
+
+    tl = load_log_timeline(bin_file)
+    assert tl.log_format == "bin"
+    assert len(tl.frames) >= 2
+    assert tl.home is not None
+    assert tl.home["lat_e7"] == -76181431
+    assert len(tl.waypoints) == 2
+    assert len(tl.release_times_s) >= 1
+
+    f_air = tl.frames[-1]
+    assert f_air["mode"] == "AUTO"
+    assert f_air["armed"] is True
+    assert f_air["roll"] == pytest.approx(math.radians(8.5), abs=1e-4)
+    assert f_air["pitch"] == pytest.approx(math.radians(1.5), abs=1e-4)
+    assert f_air["nav_roll_deg"] == pytest.approx(10.0, abs=1e-2)
+    assert f_air["xtrack_error_m"] == pytest.approx(4.25, abs=1e-2)
+    assert f_air["throttle"] == 62
+    assert f_air["battery_v"] == pytest.approx(23.4, abs=1e-2)
+    assert f_air["vibe_z"] == pytest.approx(32.5, abs=1e-2)
+    assert f_air["tecs_sp_dem"] == pytest.approx(18.0, abs=1e-2)
+    assert f_air["servo1_pwm"] == 1500
+    assert f_air["servo8_pwm"] == 1900
+    assert any(fr["servo1_pwm"] == 1490 for fr in tl.frames)
+
+    # Pastikan file .bin bisa dihapus bersih di Windows setelah close()
+    raw_bytes = bin_file.read_bytes()
+    bin_file.unlink()
+    assert not bin_file.exists()
+
+    async def _run() -> None:
+        runtime = BridgeRuntime(
+            mode="live",
+            mavlink_addr="udpin:127.0.0.1:14551",
+            tlog_path=None,
+            mission_path=REPO_ROOT / "sitl" / "mission_drop.waypoints",
+            record_live=False,
+        )
+        app = build_app(runtime)
+        server = TestServer(app)
+        client = TestClient(server)
+        await client.start_server()
+        try:
+            r_bin = await client.post(
+                "/api/upload_tlog",
+                data=raw_bytes,
+                headers={"X-Filename": "real_flight.bin"},
+            )
+            assert r_bin.status == 200
+            body = await r_bin.json()
+            assert body["ok"] is True
+            assert body["log_format"] == "bin"
+            assert len(body["waypoints"]) == 2
+            assert len(body["frames"]) >= 2
+
+            r_alias = await client.post(
+                "/api/upload_log",
+                data=raw_bytes,
+                headers={"X-Filename": "real_flight_alias.bin"},
+            )
+            assert r_alias.status == 200
+        finally:
+            await client.close()
+
+    asyncio.run(_run())
 
 
 def test_replay_timeline_security_and_upload_validation() -> None:

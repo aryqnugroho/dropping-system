@@ -78,9 +78,9 @@
     "semantic_hash": ""
   },
   "tests/test_viewer_math.mjs": {
-    "mtime": 1798038785.6561189,
-    "seen": 1798359998.3006368,
-    "ast_hash": "2c8eef0889a285ce418732813e7eb36a",
+    "mtime": 1798547139.693881,
+    "seen": 1798547183.0811079,
+    "ast_hash": "de7fef842f8733a7e91f0859f80e4f00",
     "semantic_hash": ""
   },
   "tests/verify_stage1_sitl.py": {
@@ -132,9 +132,9 @@
     "semantic_hash": ""
   },
   "viewer/src/scene.js": {
-    "mtime": 1798381734.9665794,
-    "seen": 1798381752.2627635,
-    "ast_hash": "8ddfc5afb065bc0c653c3d73c836a359",
+    "mtime": 1798547139.1506214,
+    "seen": 1798547183.0812502,
+    "ast_hash": "bac386aee0423d64adc146c64a5cca95",
     "semantic_hash": ""
   },
   "viewer/vite.config.js": {
@@ -192,9 +192,9 @@
     "semantic_hash": ""
   },
   "viewer/src/motionEngine.js": {
-    "mtime": 1797251807.270543,
-    "seen": 1797404778.364951,
-    "ast_hash": "f0a0dd3f0866a3120ed55b10f12d1928",
+    "mtime": 1798547139.0227554,
+    "seen": 1798547183.0812376,
+    "ast_hash": "fbd78617ad20c4d3137c3f228bfc22a4",
     "semantic_hash": ""
   },
   "viewer/style.css": {
@@ -246,9 +246,9 @@
     "semantic_hash": ""
   },
   "viewer/src/logs.js": {
-    "mtime": 1798381735.139229,
-    "seen": 1798381752.2627308,
-    "ast_hash": "147174de6942e7a26d16f5d8dfed203a",
+    "mtime": 1798547139.3897884,
+    "seen": 1798547183.0812004,
+    "ast_hash": "c4b295fb59f34db38fd7d1f52ebeb781",
     "semantic_hash": ""
   },
   "viewer/logs.html": {

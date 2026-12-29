@@ -122,6 +122,13 @@ export class DropScene3D {
     this._frameDelta = new THREE.Vector3();
     this._chaseOffset = new THREE.Vector3(0, 18, 52);
     this._chaseDesired = new THREE.Vector3();
+    this._chaseDist = 52;
+    this._chaseHeight = 18;
+    this._chaseForward = new THREE.Vector3(0, 0, -1);
+    this._lastChaseForward = new THREE.Vector3(0, 0, -1);
+    this._chaseSnapPending = false;
+    this.onBeforeRender = null;
+    this._lastReplayFrames = null;
     this._windDir = new THREE.Vector3(1, 0, 0);
 
     this._lastAnimMs = 0;
@@ -519,6 +526,24 @@ export class DropScene3D {
     this.onRenderFrame = cb;
   }
 
+  setOnBeforeRender(cb) {
+    this.onBeforeRender = cb;
+  }
+
+  _computeChaseDesired(out) {
+    this._chaseForward.set(0, 0, -1).applyQuaternion(this.renderQuat);
+    this._chaseForward.y = 0;
+    if (this._chaseForward.lengthSq() > 1e-4) {
+      this._chaseForward.normalize();
+      this._lastChaseForward.copy(this._chaseForward);
+    } else {
+      this._chaseForward.copy(this._lastChaseForward);
+    }
+    out.copy(this.renderPos).addScaledVector(this._chaseForward, -this._chaseDist);
+    out.y = Math.max(4, this.renderPos.y + this._chaseHeight);
+    return out;
+  }
+
   setTrueScale(flag) {
     this.trueScale = Boolean(flag);
     this.applyVisualScale();
@@ -533,6 +558,7 @@ export class DropScene3D {
 
   setCameraMode(mode) {
     this.cameraMode = mode;
+    this.controls.enabled = mode !== "chase";
     this.controls.enableDamping = mode !== "chase";
     if (mode === "target" && this.targetNed) {
       const tp = nedToThree(this.targetNed.n, this.targetNed.e, -this.targetAltRelHomeM);
@@ -544,6 +570,12 @@ export class DropScene3D {
         : this.renderPos;
       this.controls.target.set(tp.x * 0.6, 0, tp.z * 0.6);
       this.camera.position.set(tp.x * 0.6, 550, tp.z * 0.6 + 10);
+    } else if (mode === "chase" && this.hasTelemetry) {
+      this.controls.target.copy(this.renderPos);
+      this._computeChaseDesired(this.camera.position);
+      this.camera.lookAt(this.controls.target);
+      this._chaseSnapPending = false;
+      this.prevRenderPos.copy(this.renderPos);
     } else if (mode === "follow" && this.hasTelemetry) {
       if (this.controls.target.distanceTo(this.renderPos) > 160) {
         this.focusAircraft();
@@ -552,6 +584,7 @@ export class DropScene3D {
         this.controls.target.copy(this.renderPos);
         this.camera.position.copy(this.renderPos).add(offset);
       }
+      this.prevRenderPos.copy(this.renderPos);
     }
     this.mapManager.updateLOD(this.camera, this.controls.target, true);
   }
@@ -799,7 +832,11 @@ export class DropScene3D {
     this.renderSimTimeS = 0;
     this.hasTelemetry = false;
     this._initialFollowSnapped = false;
+    this._chaseSnapPending = false;
+    this._lastChaseForward.set(0, 0, -1);
+    this._lastReplayFrames = null;
     this.motion.resetLive();
+    this.motion.resetReplay();
 
     this.aircraftGroup.position.set(0, 0.4, 0);
     nedEulerToThreeQuaternion(0, 0, THREE.MathUtils.degToRad(10.0), this.aircraftGroup.quaternion);
@@ -959,6 +996,77 @@ export class DropScene3D {
     const valid = (frames || []).filter((f) => f && f.lat_e7 !== 0 && f.lon_e7 !== 0);
     if (valid.length < 2) return;
 
+    this._lastReplayFrames = valid;
+    const posKeys = [];
+    const attKeys = [];
+    let lastPosBoot = -1;
+    let lastLat = null;
+    let lastLon = null;
+    let lastAlt = null;
+    let lastAttBoot = -1;
+    let lastRoll = null;
+    let lastPitch = null;
+    let lastYaw = null;
+
+    for (let i = 0; i < valid.length; i++) {
+      const f = valid[i];
+      const isEdge = i === 0 || i === valid.length - 1;
+      const tRelS = Number(f.t_rel_s || 0);
+      const posBoot = Number(f.pos_boot_ms || 0);
+      const attBoot = Number(f.att_boot_ms || 0);
+      const altM = Number(f.alt_agl_m || 0);
+
+      const posChanged =
+        isEdge ||
+        (posBoot > 0
+          ? posBoot !== lastPosBoot
+          : f.lat_e7 !== lastLat || f.lon_e7 !== lastLon || Math.abs(altM - lastAlt) > 1e-4);
+
+      if (posChanged) {
+        lastPosBoot = posBoot;
+        lastLat = f.lat_e7;
+        lastLon = f.lon_e7;
+        lastAlt = altM;
+        const ned = degE7ToNED(f.lat_e7, f.lon_e7, altM, this.originLatE7, this.originLonE7);
+        const key = {
+          t_rel_s: tRelS,
+          pos: nedToThree(ned.n, ned.e, ned.d),
+          vel: nedToThree(f.vn || 0, f.ve || 0, f.vd || 0)
+        };
+        if (posKeys.length > 0 && tRelS <= posKeys[posKeys.length - 1].t_rel_s) {
+          posKeys[posKeys.length - 1] = key;
+        } else {
+          posKeys.push(key);
+        }
+      }
+
+      const roll = Number(f.roll || 0);
+      const pitch = Number(f.pitch || 0);
+      const yaw = Number(f.yaw || 0);
+      const attChanged =
+        isEdge ||
+        (attBoot > 0
+          ? attBoot !== lastAttBoot
+          : roll !== lastRoll || pitch !== lastPitch || yaw !== lastYaw);
+
+      if (attChanged) {
+        lastAttBoot = attBoot;
+        lastRoll = roll;
+        lastPitch = pitch;
+        lastYaw = yaw;
+        const key = {
+          t_rel_s: tRelS,
+          quat: nedEulerToThreeQuaternion(roll, pitch, yaw)
+        };
+        if (attKeys.length > 0 && tRelS <= attKeys[attKeys.length - 1].t_rel_s) {
+          attKeys[attKeys.length - 1] = key;
+        } else {
+          attKeys.push(key);
+        }
+      }
+    }
+    this.motion.setReplayTimeline(posKeys, attKeys, valid[valid.length - 1].t_rel_s);
+
     const maxPts = this.maxTrailPoints;
     const step = valid.length > maxPts ? (valid.length - 1) / (maxPts - 1) : 1;
     const outCount = Math.min(valid.length, maxPts);
@@ -989,22 +1097,29 @@ export class DropScene3D {
     this.scene.add(this.replayTrailLine);
   }
 
-  setReplayPose(frame, simTimeS, releaseFrame = null) {
+  setReplayPose(frame, simTimeS, releaseFrame = null, { isSeek = false } = {}) {
     if (!frame || !frame.lat_e7 || !frame.lon_e7) return;
     this.replayMode = true;
-    const acNed = degE7ToNED(
-      frame.lat_e7,
-      frame.lon_e7,
-      frame.alt_agl_m || 0,
-      this.originLatE7,
-      this.originLonE7
-    );
-    this.prevRenderPos.copy(this.renderPos);
-    nedToThree(acNed.n, acNed.e, acNed.d, this.renderPos);
+    if (this.motion.hasReplayTimeline()) {
+      this.motion.sampleReplayAtTime(simTimeS, this.renderPos, this.renderQuat);
+    } else {
+      const rawNed = degE7ToNED(
+        frame.lat_e7,
+        frame.lon_e7,
+        frame.alt_agl_m || 0,
+        this.originLatE7,
+        this.originLonE7
+      );
+      nedToThree(rawNed.n, rawNed.e, rawNed.d, this.renderPos);
+      nedEulerToThreeQuaternion(frame.roll || 0, frame.pitch || 0, frame.yaw || 0, this.renderQuat);
+    }
     if (!this.hasTelemetry) {
       this.prevRenderPos.copy(this.renderPos);
     }
-    nedEulerToThreeQuaternion(frame.roll || 0, frame.pitch || 0, frame.yaw || 0, this.renderQuat);
+    if (isSeek && this.cameraMode === "chase") {
+      this._chaseSnapPending = true;
+    }
+    const acNed = { n: -this.renderPos.z, e: this.renderPos.x, d: -this.renderPos.y };
     this.renderSimTimeS = simTimeS;
     this.lastFrameT = simTimeS;
     this._lastFrameSpeed = frame.groundspeed || 0;
@@ -1012,9 +1127,18 @@ export class DropScene3D {
     this.hasTelemetry = true;
     this.groundShadowGroup.visible = true;
     this.aircraftStem.visible = true;
-    if (!this._initialFollowSnapped && this.cameraMode === "follow") {
-      this._initialFollowSnapped = true;
-      this.focusAircraft();
+    if (!this._initialFollowSnapped) {
+      if (this.cameraMode === "follow") {
+        this._initialFollowSnapped = true;
+        this.focusAircraft();
+        this.prevRenderPos.copy(this.renderPos);
+      } else if (this.cameraMode === "chase") {
+        this._initialFollowSnapped = true;
+        this.controls.target.copy(this.renderPos);
+        this._computeChaseDesired(this.camera.position);
+        this.camera.lookAt(this.controls.target);
+        this.prevRenderPos.copy(this.renderPos);
+      }
     }
 
     this._applyAncillaryTelemetry(frame, acNed);
@@ -1049,8 +1173,11 @@ export class DropScene3D {
       this.onPerfStats({ fps: Math.round(this._fpsEma) });
     }
 
+    if (this.onBeforeRender) {
+      this.onBeforeRender(dt, nowMs);
+    }
+
     if (this.hasTelemetry && !this.replayMode) {
-      this.prevRenderPos.copy(this.renderPos);
       const isMoving = this._lastFrameSpeed > 0.4 || Math.abs(this._lastFrameVd) > 0.3;
       this.motion.sampleLive(dt, isMoving, this.renderPos, this.renderQuat);
       this.renderSimTimeS += dt * (isMoving ? this.motion.liveSimRate : 0);
@@ -1091,22 +1218,29 @@ export class DropScene3D {
       }
 
       this._frameDelta.subVectors(this.renderPos, this.prevRenderPos);
+      const jumpDistSq = this._frameDelta.lengthSq();
       if (this.cameraMode === "follow") {
         this.controls.target.add(this._frameDelta);
         this.camera.position.add(this._frameDelta);
       } else if (this.cameraMode === "chase") {
         this.controls.target.copy(this.renderPos);
-        this.camera.position.add(this._frameDelta);
-        this._chaseDesired
-          .copy(this._chaseOffset)
-          .applyQuaternion(this.renderQuat)
-          .add(this.renderPos);
-        const alphaCam = 1 - Math.exp(-8 * dt);
-        this.camera.position.lerp(this._chaseDesired, alphaCam);
+        this._computeChaseDesired(this._chaseDesired);
+        if (this._chaseSnapPending || jumpDistSq > 40 * 40) {
+          this.camera.position.copy(this._chaseDesired);
+          this._chaseSnapPending = false;
+        } else {
+          this.camera.position.add(this._frameDelta);
+          const alphaCam = 1 - Math.exp(-6 * dt);
+          this.camera.position.lerp(this._chaseDesired, alphaCam);
+        }
+        this.camera.lookAt(this.controls.target);
       }
+      this.prevRenderPos.copy(this.renderPos);
     }
 
-    this.controls.update();
+    if (this.cameraMode !== "chase") {
+      this.controls.update();
+    }
 
     const camDist = this.camera.position.distanceTo(this.controls.target);
     const targetNear = Math.max(0.5, Math.min(5000, camDist * 0.002));

@@ -220,6 +220,46 @@ for (let k = 0; k < 25; k++) {
   prevX = outP.x;
 }
 
+// 8. Cek MotionEngine replay timeline: 4 Hz pos + 10 Hz att (SLERP crossing +-pi) + gap fallback
+const engReplay = new MotionEngine();
+const replayPosKeys = [
+  { t_rel_s: 0.0, pos: new THREE.Vector3(0, 50, 0), vel: new THREE.Vector3(20, 0, 0) },
+  { t_rel_s: 0.25, pos: new THREE.Vector3(5, 50, 0), vel: new THREE.Vector3(20, 0, 0) },
+  { t_rel_s: 0.5, pos: new THREE.Vector3(10, 50, 0), vel: new THREE.Vector3(20, 0, 0) }
+];
+const replayAttKeys = [
+  { t_rel_s: 0.0, quat: nedEulerToThreeQuaternion(0, 0, THREE.MathUtils.degToRad(170)) },
+  { t_rel_s: 0.1, quat: nedEulerToThreeQuaternion(0, 0, THREE.MathUtils.degToRad(-170)) },
+  { t_rel_s: 0.2, quat: nedEulerToThreeQuaternion(0, 0, THREE.MathUtils.degToRad(-150)) }
+];
+engReplay.setReplayTimeline(replayPosKeys, replayAttKeys, 0.5);
+assert.equal(engReplay.hasReplayTimeline(), true);
+let lastReplayX = -Infinity;
+for (let t = 0; t <= 0.5 + 1e-9; t += 0.025) {
+  assert.equal(engReplay.sampleReplayAtTime(t, outP, outQ), true);
+  assert.ok(outP.x >= lastReplayX - 1e-9, `Replay pos moved backwards at t=${t}: ${outP.x} < ${lastReplayX}`);
+  lastReplayX = outP.x;
+}
+engReplay.sampleReplayAtTime(0.05, outP, outQ);
+const midYawDeg = (threeQuaternionToNedEuler(outQ).yaw * 180) / Math.PI;
+assert.ok(Math.abs(Math.abs(midYawDeg) - 180) < 1e-3, `SLERP +-pi wrap failed: ${midYawDeg}`);
+
+// Gap besar (5.0 s) dengan kecepatan tinggi harus fallback ke linear tanpa overshoot
+const engGap = new MotionEngine();
+engGap.setReplayTimeline(
+  [
+    { t_rel_s: 0.0, pos: new THREE.Vector3(0, 50, 0), vel: new THREE.Vector3(100, 0, 0) },
+    { t_rel_s: 5.0, pos: new THREE.Vector3(10, 50, 0), vel: new THREE.Vector3(100, 0, 0) }
+  ],
+  [{ t_rel_s: 0.0, quat: nedEulerToThreeQuaternion(0, 0, 0) }],
+  5.0
+);
+engGap.sampleReplayAtTime(2.5, outP, outQ);
+assert.ok(Math.abs(outP.x - 5.0) < 1e-6, `Gap fallback linear failed: ${outP.x}`);
+engGap.resetReplay();
+assert.equal(engGap.hasReplayTimeline(), false);
+assert.equal(engGap.sampleReplayAtTime(0, outP, outQ), false);
+
 console.log(
   `OK: JS physics & coords verified (tFall=${sim.tFall.toFixed(4)}s, impactE=${sim.impactE.toFixed(3)}m)`
 );

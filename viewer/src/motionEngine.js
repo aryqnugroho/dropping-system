@@ -34,8 +34,19 @@ export class MotionEngine {
     this.liveSimRate = 1.0;
     this.emaPosDtMs = 35;
 
-    this.replayFrames = [];
+    this.replayPosKeys = [];
+    this.replayAttKeys = [];
     this.replayDurationS = 0;
+  }
+
+  resetReplay() {
+    this.replayPosKeys = [];
+    this.replayAttKeys = [];
+    this.replayDurationS = 0;
+  }
+
+  hasReplayTimeline() {
+    return this.replayPosKeys.length > 0;
   }
 
   resetLive() {
@@ -189,44 +200,74 @@ export class MotionEngine {
     }
   }
 
-  setReplayTimeline(preparedFrames, durationS) {
-    this.replayFrames = preparedFrames || [];
+  setReplayTimeline(posKeys, attKeys, durationS = 0) {
+    this.replayPosKeys = Array.isArray(posKeys) ? posKeys : [];
+    this.replayAttKeys = Array.isArray(attKeys) ? attKeys : [];
     this.replayDurationS = Number(durationS || 0);
   }
 
   sampleReplayAtTime(timeS, outPos, outQuat) {
-    const frames = this.replayFrames;
-    const n = frames.length;
-    if (n === 0) return null;
+    const posKeys = this.replayPosKeys;
+    const n = posKeys.length;
+    if (n === 0) return false;
 
-    let lo = 0;
-    let hi = n - 1;
-    while (lo + 1 < hi) {
-      const mid = (lo + hi) >> 1;
-      if (frames[mid].t_rel_s <= timeS) {
-        lo = mid;
-      } else {
-        hi = mid;
-      }
-    }
-    const idx = timeS >= frames[hi].t_rel_s ? hi : lo;
-    const f0 = frames[idx];
-
-    if (idx < n - 1) {
-      const f1 = frames[idx + 1];
-      const dtSpan = f1.t_rel_s - f0.t_rel_s;
-      if (dtSpan > 1e-4) {
-        const u = Math.max(0, Math.min(1, (timeS - f0.t_rel_s) / dtSpan));
-        evalHermitePos(f0._pos, f0._vel, f1._pos, f1._vel, dtSpan, u, outPos);
-        outQuat.slerpQuaternions(f0._quat, f1._quat, u);
-      } else {
-        outPos.copy(f0._pos);
-        outQuat.copy(f0._quat);
-      }
+    if (n === 1 || timeS <= posKeys[0].t_rel_s) {
+      outPos.copy(posKeys[0].pos);
+    } else if (timeS >= posKeys[n - 1].t_rel_s) {
+      outPos.copy(posKeys[n - 1].pos);
     } else {
-      outPos.copy(f0._pos);
-      outQuat.copy(f0._quat);
+      let lo = 0;
+      let hi = n - 1;
+      while (lo + 1 < hi) {
+        const mid = (lo + hi) >> 1;
+        if (posKeys[mid].t_rel_s <= timeS) {
+          lo = mid;
+        } else {
+          hi = mid;
+        }
+      }
+      const p0 = posKeys[lo];
+      const p1 = posKeys[hi];
+      const dtSpan = p1.t_rel_s - p0.t_rel_s;
+      const u = dtSpan > 1e-6 ? Math.max(0, Math.min(1, (timeS - p0.t_rel_s) / dtSpan)) : 0;
+      const chordDist = p0.pos.distanceTo(p1.pos);
+      if (
+        dtSpan > 1e-4 &&
+        dtSpan <= 1.5 &&
+        chordDist > 1e-3 &&
+        p0.vel.length() * dtSpan <= chordDist * 2.5 + 5.0 &&
+        p1.vel.length() * dtSpan <= chordDist * 2.5 + 5.0
+      ) {
+        evalHermitePos(p0.pos, p0.vel, p1.pos, p1.vel, dtSpan, u, outPos);
+      } else {
+        outPos.lerpVectors(p0.pos, p1.pos, u);
+      }
     }
-    return { idx, f0 };
+
+    const attKeys = this.replayAttKeys;
+    const m = attKeys.length;
+    if (m === 1 || (m > 0 && timeS <= attKeys[0].t_rel_s)) {
+      outQuat.copy(attKeys[0].quat);
+    } else if (m > 0 && timeS >= attKeys[m - 1].t_rel_s) {
+      outQuat.copy(attKeys[m - 1].quat);
+    } else if (m >= 2) {
+      let lo = 0;
+      let hi = m - 1;
+      while (lo + 1 < hi) {
+        const mid = (lo + hi) >> 1;
+        if (attKeys[mid].t_rel_s <= timeS) {
+          lo = mid;
+        } else {
+          hi = mid;
+        }
+      }
+      const a0 = attKeys[lo];
+      const a1 = attKeys[hi];
+      const dtSpan = a1.t_rel_s - a0.t_rel_s;
+      const u = dtSpan > 1e-6 ? Math.max(0, Math.min(1, (timeS - a0.t_rel_s) / dtSpan)) : 0;
+      outQuat.slerpQuaternions(a0.quat, a1.quat, u);
+    }
+
+    return true;
   }
 }

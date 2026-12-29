@@ -1,6 +1,6 @@
 import "../style.css";
 import { LogChart } from "./chart.js";
-import { degE7ToNED } from "./coords.js";
+import { degE7ToNED, threeQuaternionToNedEuler } from "./coords.js";
 import { FlightHud } from "./hud.js";
 import { DropScene3D, getFlightModeColor } from "./scene.js";
 
@@ -332,9 +332,9 @@ async function boot() {
   let currentTimeS = 0;
   let isPlaying = false;
   let playbackSpeed = 1;
-  let lastTickMs = 0;
   let lastCardPaintMs = 0;
   let messagesOpen = false;
+  const hudEuler = { roll: 0, pitch: 0, yaw: 0 };
 
   const chart = new LogChart({
     canvas: document.getElementById("log-chart"),
@@ -466,22 +466,33 @@ async function boot() {
     }
   }
 
-  function paintAtTime(tSec, forceCards = false) {
+  function paintAtTime(tSec, forceCards = false, isSeek = false) {
     if (!frames.length) return;
     const f = interpolateFrame(frames, tSec);
     if (!f) return;
 
     const firstRel = releaseEvents.length ? releaseEvents[0] : null;
-    scene3d.setReplayPose(f, tSec, firstRel);
+    scene3d.setReplayPose(f, tSec, firstRel, { isSeek });
 
-    const yawDeg = (((Number(f.yaw || 0) * 180) / Math.PI) % 360 + 360) % 360;
+    let hudRoll = Number(f.roll || 0);
+    let hudPitch = Number(f.pitch || 0);
+    let hudYawRad = Number(f.yaw || 0);
+    let hudAlt = Number(f.alt_agl_m || 0);
+    if (scene3d.hasTelemetry) {
+      threeQuaternionToNedEuler(scene3d.renderQuat, hudEuler);
+      hudRoll = hudEuler.roll;
+      hudPitch = hudEuler.pitch;
+      hudYawRad = hudEuler.yaw;
+      hudAlt = scene3d.renderPos.y;
+    }
+    const yawDeg = (((hudYawRad * 180) / Math.PI) % 360 + 360) % 360;
     flightHud.render({
-      rollRad: Number(f.roll || 0),
-      pitchRad: Number(f.pitch || 0),
+      rollRad: hudRoll,
+      pitchRad: hudPitch,
       headingDeg: yawDeg,
       airspeed: Number(f.airspeed || 0),
       groundspeed: Number(f.groundspeed || 0),
-      altAglM: Number(f.alt_agl_m || 0),
+      altAglM: hudAlt,
       throttle: Number(f.throttle || 0),
       mode: f.mode || "--",
       armed: Boolean(f.armed),
@@ -519,7 +530,7 @@ async function boot() {
   function seekTo(tSec) {
     if (!frames.length) return;
     currentTimeS = Math.max(0, Math.min(durationS, Number(tSec || 0)));
-    paintAtTime(currentTimeS, true);
+    paintAtTime(currentTimeS, true, true);
   }
 
   function setPlaying(next) {
@@ -529,7 +540,6 @@ async function boot() {
       currentTimeS = 0;
     }
     setText(elPlayLabel, isPlaying ? "Pause" : "Play");
-    lastTickMs = performance.now();
   }
 
   function applyTimelinePayload(data) {
@@ -683,20 +693,15 @@ async function boot() {
     }
   });
 
-  function playbackLoop(nowMs) {
-    requestAnimationFrame(playbackLoop);
+  scene3d.setOnBeforeRender((dt) => {
     if (!isPlaying || !frames.length) return;
-    if (!lastTickMs) lastTickMs = nowMs;
-    const dt = Math.min(0.1, Math.max(0, (nowMs - lastTickMs) / 1000));
-    lastTickMs = nowMs;
     currentTimeS += dt * playbackSpeed;
     if (currentTimeS >= durationS) {
       currentTimeS = durationS;
       setPlaying(false);
     }
-    paintAtTime(currentTimeS, false);
-  }
-  requestAnimationFrame(playbackLoop);
+    paintAtTime(currentTimeS, false, false);
+  });
 
   renderPresetMeta();
   setStatusChip("PILIH LOG", "neutral");
